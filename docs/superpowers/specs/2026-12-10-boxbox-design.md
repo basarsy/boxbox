@@ -158,6 +158,14 @@ simulator, B last, judged by head-to-head against A.
 ## 6. Components
 
 ### 6.0 Mini autograd engine (learning step)
+
+**Revised 2026-12-10:** the owner does this as a guided notebook
+(`notebooks/00-micrograd.ipynb`, a scalar engine following Karpathy's
+micrograd lecture) rather than a full tensor engine. The owner's role on
+the rest of the project is lead engineer: understanding, reviewing and
+directing each component, with every model explained before it is built.
+The original description below is kept for reference.
+
 NumPy, scalar and then small tensor operations, with backward pass. Done when:
 gradients match finite differences and PyTorch on a test suite, and it
 trains a small MLP on a toy problem. Not used in later phases; it exists
