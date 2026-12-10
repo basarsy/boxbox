@@ -1,0 +1,39 @@
+[build-system]
+requires = ["maturin>=1.7"]
+build-backend = "maturin"
+
+[project]
+name = "boxbox"
+version = "0.1.0"
+description = "Race-strategy tooling with a Rust simulator"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "duckdb",
+    "fastf1",
+    "fastapi",
+    "uvicorn",
+]
+
+[project.scripts]
+boxbox = "boxbox.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "torch", "httpx", "ruff", "maturin"]
+notebooks = ["ipykernel", "matplotlib", "graphviz"]
+
+[tool.uv]
+default-groups = ["dev", "notebooks"]
+
+[tool.maturin]
+python-source = "src"
+module-name = "boxbox._sim"
+manifest-path = "crates/boxbox-sim/Cargo.toml"
+features = ["pyo3/extension-module"]
+
+[tool.pytest.ini_options]
+addopts = "-m 'not network'"
+markers = ["network: needs internet (FastF1)"]
+testpaths = ["tests"]
