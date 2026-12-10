@@ -12,7 +12,7 @@ dependencies = [
     "pandas",
     "pyarrow",
     "duckdb",
-    "fastf1",
+    "httpx",
     "fastapi",
     "uvicorn",
 ]
@@ -21,7 +21,7 @@ dependencies = [
 boxbox = "boxbox.cli:main"
 
 [dependency-groups]
-dev = ["pytest", "torch", "httpx", "ruff", "maturin"]
+dev = ["pytest", "torch", "ruff", "maturin"]
 notebooks = ["ipykernel", "matplotlib", "graphviz"]
 
 [tool.uv]
