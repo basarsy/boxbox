@@ -241,3 +241,17 @@ def test_pit_record_date_is_the_exit_and_entry_is_date_minus_lane_duration():
     pits[0].pop("lane_duration")
     df = laps_frame(l1, [], pits, [], track_status_frame([], T0), {1: "VER"}, T0, 2024)
     assert df["pit_in_t"][0] == 31.0
+
+
+def test_pit_lap_number_is_corrected_by_time_when_openf1_stamps_a_wrong_lap():
+    # 2026 round 1 quirk: a stop at ~t=250 (lap 3) carries lap_number 46
+    l1 = _laps(1, [0, 100, 200, 300], [100.0] * 4)
+    l1[3]["is_pit_out_lap"] = True
+    bad = [{"driver_number": 1, "lap_number": 46, "date": iso(305), "lane_duration": 60.0}]
+    df = laps_frame(l1, [], bad, [], track_status_frame([], T0), {1: "VER"}, T0, 2026)
+    assert df["pit_in"].tolist() == [False, False, True, False]
+    assert df["pit_in_t"][2] == 245.0 and df["pit_out_t"][3] == 305.0
+    # a plausible stated lap is left alone, including an entry just after the line
+    ok = [{"driver_number": 1, "lap_number": 2, "date": iso(130), "lane_duration": 28.0}]
+    df = laps_frame(l1, [], ok, [], track_status_frame([], T0), {1: "VER"}, T0, 2024)
+    assert df["pit_in"].tolist() == [False, True, False, False]

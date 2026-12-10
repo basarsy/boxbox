@@ -234,7 +234,7 @@ def _tower(race: _Race, t: float) -> list[dict]:
             elif lapped > 0:
                 gap = _fmt_lapped(lapped)
             elif n in info[lead]["cross"]:
-                gap = d["cross"][n] - info[lead]["cross"][n]
+                gap = max(0.0, d["cross"][n] - info[lead]["cross"][n])  # >= 0 even after a pass since the line
             if i > 0:
                 a = info[order[i - 1]]
                 a_lapped = (leader_n - a["n"]) if a["out"] else a["down"]
@@ -242,7 +242,7 @@ def _tower(race: _Race, t: float) -> list[dict]:
                 if b_lapped > a_lapped:
                     interval = _fmt_lapped(b_lapped - a_lapped)
                 elif n in a["cross"]:
-                    interval = d["cross"][n] - a["cross"][n]
+                    interval = max(0.0, d["cross"][n] - a["cross"][n])
         rows.append({
             "position": i + 1, "driver": code, "gap_to_leader_s": gap, "interval_s": interval,
             "compound": d["compound"], "tyre_age": d["tyre_age"], "stops": d["stops"],

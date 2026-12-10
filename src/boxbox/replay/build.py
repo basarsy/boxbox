@@ -53,4 +53,6 @@ def build_race(key: RaceKey) -> None:
     refs = reference_laps_by_lap(flagged, tel, quali_ref)
     store.write_table(key, "refs", _refs_table(refs))
 
-    store.write_table(key, "frames", build_frames(tel, flagged, results, refs))
+    store.write_table(key, "frames", build_frames(
+        tel, flagged, results, refs, pit_entry_m=layout.pit_entry_m, pit_exit_m=layout.pit_exit_m
+    ))

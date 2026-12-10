@@ -98,11 +98,44 @@ def _pit_in_t(pit: dict, t0) -> float:
     return to_t(pit["date"], t0) - float(lane or 0.0)
 
 
+PIT_LAP_TOLERANCE_S = 60.0  # OpenF1 pit stamps can lag the real exit by tens of seconds (2026)
+
+
+def _resolve_pit_laps(pits: list[dict], laps: list[dict], t0) -> list[dict]:
+    """Re-number pit records by time. OpenF1 sometimes stamps the wrong ``lap_number``
+    (2026 round 1: five first stops at ~t=1200 s say lap 46), so the in-lap is the lap
+    that was running when the car entered the lane, i.e. ``date - lane_duration``."""
+    starts: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+    by: dict[int, list[tuple[float, int]]] = {}
+    for r in laps:
+        if r.get("date_start"):
+            by.setdefault(r["driver_number"], []).append((to_t(r["date_start"], t0), int(r["lap_number"])))
+    for n, v in by.items():
+        v.sort()
+        starts[n] = (np.array([a for a, _ in v]), np.array([b for _, b in v]))
+    out = []
+    for p in pits:
+        p = dict(p)
+        if p["driver_number"] in starts and p.get("date"):
+            st, num = starts[p["driver_number"]]
+            entry = _pit_in_t(p, t0)
+            k = int(np.searchsorted(st, entry, side="right")) - 1
+            stated = np.flatnonzero(num == p["lap_number"])
+            # the stated lap is plausible if the entry falls in it, or within a stamp lag after
+            # its end (the in-lap ends at the line, which the lane crosses shortly after entry)
+            ok = stated.size and st[stated[0]] <= entry + 1.0 and (
+                stated[0] + 1 >= len(st) or entry <= st[stated[0] + 1] + PIT_LAP_TOLERANCE_S)
+            if k >= 0 and not ok:
+                p["lap_number"] = int(num[k])
+        out.append(p)
+    return out
+
+
 def laps_frame(laps: list[dict], stints: list[dict], pits: list[dict], positions: list[dict],
                track_status: pd.DataFrame, driver_codes: dict[int, str], t0: datetime,
                season: int) -> pd.DataFrame:
     era = era_for_season(season)
-    pit_by = {(p["driver_number"], p["lap_number"]): p for p in pits}
+    pit_by = {(p["driver_number"], p["lap_number"]): p for p in _resolve_pit_laps(pits, laps, t0)}
     stints_by: dict[int, list[dict]] = {}
     for s in stints:
         stints_by.setdefault(s["driver_number"], []).append(s)

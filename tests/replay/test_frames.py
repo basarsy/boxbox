@@ -118,3 +118,24 @@ def test_uneven_lap_distances_do_not_freeze_or_jump_at_the_line(race):
     # car whose first sample sits a few metres past the line) may shorten one step
     assert ((d > 0.25 * step) & (d < 1.75 * step)).all(), d[(d <= 0.25 * step) | (d >= 1.75 * step)]
     assert (a["lap"].diff().dropna() >= 0).all()
+
+
+def test_in_pit_geometry_covers_lane_when_stamps_are_late(tmp_path, monkeypatch):
+    from boxbox.data import store
+
+    monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
+    key = make_synthetic_race(tmp_path)
+    laps = flag_laps(store.read_table(key, "laps"))
+    tel = store.read_table(key, "telemetry")
+    res = store.read_table(key, "results")
+    refs = reference_laps_by_lap(laps, tel, store.read_table(key, "quali_ref"))
+    base = _car(build_frames(tel, laps, res, refs), "BBB")
+    geo = _car(build_frames(tel, laps, res, refs, pit_entry_m=900.0, pit_exit_m=300.0), "BBB")
+    # BBB's stamped pit window is [330, 355]; the lane (lap 3 past 900 m, lap 4 before 300 m)
+    # starts earlier and ends later
+    assert not base[base["t"] < syn.PIT_IN_T]["in_pit"].any()
+    early = geo[(geo["t"] < syn.PIT_IN_T) & geo["in_pit"]]
+    assert len(early) > 0 and (early["lap"] == 3).all() and (early["dist_m"] >= 900).all()
+    late = geo[(geo["t"] > syn.PIT_OUT_T) & geo["in_pit"]]
+    assert len(late) > 0 and (late["lap"] == 4).all() and (late["dist_m"] <= 300).all()
+    assert not _car(build_frames(tel, laps, res, refs, pit_entry_m=900.0, pit_exit_m=300.0), "AAA")["in_pit"].any()

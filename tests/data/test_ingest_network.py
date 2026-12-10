@@ -1,14 +1,17 @@
+from pathlib import Path
+
 import pytest
 
 from boxbox.data.ingest import ingest_race
+from boxbox.data.openf1 import OpenF1Client
 from boxbox.data.store import RaceKey, read_json, read_table
 
 
 @pytest.mark.network
 def test_ingest_real_race(tmp_path, monkeypatch):
     monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
-    monkeypatch.chdir(tmp_path)
-    k = ingest_race(RaceKey(2024, 1))
+    cache = Path(__file__).resolve().parents[2] / "data" / "openf1_cache"
+    k = ingest_race(RaceKey(2024, 1), client=OpenF1Client(cache_dir=cache))
     laps = read_table(k, "laps")
     assert laps["driver"].nunique() == 20 and laps["lap"].max() == 57
     assert len(read_table(k, "quali_ref")) > 100

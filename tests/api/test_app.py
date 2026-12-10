@@ -242,3 +242,19 @@ def test_tower_lists_did_not_start_car_last_as_out(tmp_path, monkeypatch):
     assert len(rows) == 4
     assert rows[-1]["driver"] == "DDD" and rows[-1]["status"] == "OUT"
     assert rows[-1]["gap_to_leader_s"] is None
+
+
+def test_tower_gaps_never_negative_after_a_pass_since_the_line(tmp_path, monkeypatch):
+    from boxbox.data import store
+
+    monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
+    key = make_synthetic_race(tmp_path)
+    build_race(key)
+    lf = store.read_table(key, "laps_flagged")
+    # BBB crossed the line first (158 vs 160) but AAA has since passed it on track
+    lf.loc[(lf.driver == "BBB") & (lf.lap == 1), "lap_end_t"] = 158.0
+    store.write_table(key, "laps_flagged", lf)
+    rows = TestClient(create_app()).get(f"{BASE}/tower", params={"t": 162}).json()
+    by = {r["driver"]: r for r in rows}
+    assert rows[0]["driver"] == "AAA" and by["BBB"]["position"] > 1
+    assert by["BBB"]["gap_to_leader_s"] >= 0 and by["BBB"]["interval_s"] >= 0

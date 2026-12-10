@@ -40,6 +40,18 @@ def _pit_mask(laps_d: pd.DataFrame, grid: np.ndarray) -> np.ndarray:
     return mask
 
 
+def _pit_geometry(laps_d: pd.DataFrame, lap: np.ndarray, dist: np.ndarray,
+                  entry_m: float, exit_m: float) -> np.ndarray:
+    mask = np.zeros(len(lap), dtype=bool)
+    if not np.isnan(entry_m):
+        ins = laps_d.loc[laps_d["pit_in"].fillna(False).astype(bool), "lap"].to_numpy()
+        mask |= np.isin(lap, ins) & (dist >= entry_m)
+    if not np.isnan(exit_m):
+        outs = laps_d.loc[laps_d["pit_out"].fillna(False).astype(bool), "lap"].to_numpy()
+        mask |= np.isin(lap, outs) & (dist <= exit_m)
+    return mask
+
+
 def _lerp(v: np.ndarray, lo: np.ndarray, hi: np.ndarray, w: np.ndarray) -> np.ndarray:
     return v[lo] * (1 - w) + v[hi] * w
 
@@ -86,6 +98,8 @@ def build_frames(
     refs: dict[int, ReferenceLap],
     hz: float = 4.0,
     hold_s: float = 2.0,
+    pit_entry_m: float = float("nan"),
+    pit_exit_m: float = float("nan"),
 ) -> pd.DataFrame:
     """One row per (grid time, driver).
 
@@ -97,6 +111,10 @@ def build_frames(
     wraps. A car that stops reporting and is not classified-running is emitted once with
     ``retired=True`` and then dropped. Where two telemetry rows share a ``t`` (lap
     boundaries), the first in stable ``t`` order is kept.
+
+    ``in_pit`` is the OpenF1 pit window (entry to exit stamp), unioned with a geometric one when
+    ``pit_entry_m``/``pit_exit_m`` are given: an in-lap past the pit entry, or an out-lap before
+    the pit exit. OpenF1's stamps can lag the real stop by tens of seconds.
     """
     grid = _grid(laps_flagged, results, hz)
     status = dict(zip(results["driver"], results["status"], strict=False))
@@ -162,7 +180,9 @@ def build_frames(
         progress.append(prog)
         parts.append(pd.DataFrame({
             "t": grid, "driver": code, "lap": lap, "dist_m": dist, "angle": angle,
-            "x": x, "y": y, "in_pit": _pit_mask(laps_d, grid) & ~retired,
+            "x": x, "y": y,
+            "in_pit": (_pit_mask(laps_d, grid) | _pit_geometry(laps_d, lap, dist, pit_entry_m, pit_exit_m))
+            & ~retired,
             "retired": retired, "stale": stale | retired, "_keep": keep,
         }))
 
