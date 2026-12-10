@@ -42,9 +42,17 @@ def main(argv: list[str] | None = None) -> None:
             keys = [RaceKey(args.season, args.round)]
         else:
             p.error("build needs --all or both --season and --round")
+        skipped = 0
         for key in keys:
-            build_race(key)
+            try:
+                build_race(key)
+            except Exception as e:  # noqa: BLE001 - one bad race must not stop the rest
+                skipped += 1
+                print(f"SKIP {key.season}/{key.round}: {e}")
+                continue
             print(f"BUILT {key.season}/{key.round}")
+        if skipped:
+            raise SystemExit(1)
     elif args.cmd == "serve":
         import uvicorn
 

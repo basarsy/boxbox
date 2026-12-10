@@ -31,3 +31,59 @@ def test_cli_build(tmp_path, monkeypatch):
     key = make_synthetic_race(tmp_path)
     main(["build", "--all"])
     assert (store.race_dir(key) / "frames.parquet").exists()
+
+
+def test_cli_build_all_skips_failing_race_and_exits_nonzero(tmp_path, monkeypatch, capsys):
+    import pytest
+
+    from boxbox import cli
+    from boxbox.data.store import RaceKey
+
+    monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
+    ok = make_synthetic_race(tmp_path)
+    bad = RaceKey(2024, 2)
+    built = []
+
+    monkeypatch.setattr(cli, "list_races", lambda: [bad, ok])
+
+    def fake_build(key):
+        if key == bad:
+            raise ValueError("boom")
+        built.append(key)
+
+    monkeypatch.setattr(cli, "build_race", fake_build)
+    with pytest.raises(SystemExit) as e:
+        cli.main(["build", "--all"])
+    assert e.value.code == 1
+    out = capsys.readouterr().out
+    assert "SKIP 2024/2: boom" in out and "BUILT 2024/1" in out
+    assert built == [ok]
+
+
+def test_cli_build_all_exit_zero_when_all_ok(tmp_path, monkeypatch):
+    from boxbox import cli
+
+    monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
+    make_synthetic_race(tmp_path)
+    cli.main(["build", "--all"])  # returns normally
+
+
+def test_failed_rebuild_leaves_no_stale_frames(tmp_path, monkeypatch):
+    import pytest
+
+    from boxbox.replay import build as build_mod
+
+    monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
+    key = make_synthetic_race(tmp_path)
+    build_race(key)
+    frames = store.race_dir(key) / "frames.parquet"
+    assert frames.exists()
+
+    def boom(*a, **k):
+        raise RuntimeError("frames failed")
+
+    monkeypatch.setattr(build_mod, "build_frames", boom)
+    with pytest.raises(RuntimeError):
+        build_race(key)
+    assert (store.race_dir(key) / "laps_flagged.parquet").exists()
+    assert not frames.exists()

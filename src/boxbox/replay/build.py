@@ -27,6 +27,9 @@ def build_race(key: RaceKey) -> None:
     corners = store.read_table(key, "corners")
     quali_ref = store.read_table(key, "quali_ref")
 
+    # frames is written last; drop the old one first so a failed rebuild cannot serve a mixed set
+    (store.race_dir(key) / "frames.parquet").unlink(missing_ok=True)
+
     flagged = flag_laps(laps)
     store.write_table(key, "laps_flagged", flagged)
 
