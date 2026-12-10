@@ -14,6 +14,7 @@ from boxbox.features.circle import TWO_PI, ReferenceLap, angle_at
 from boxbox.features.track_layout import layout_from_dict
 
 MAX_WINDOW_S = 125.0  # viewer asks for 120 s windows plus 1 s overlap (web/src/playback/windows.ts)
+START_PROGRESS = 0.03  # lap fraction the leader must cover before the tower orders by progress
 FRAME_COLS = ["angle", "lap", "x", "y", "in_pit", "laps_down", "retired", "stale"]
 
 
@@ -41,6 +42,7 @@ class _Driver:
     f_t: np.ndarray
     f_in_pit: np.ndarray
     f_down: np.ndarray
+    f_prog: np.ndarray
     retired_t: float
     end_t: np.ndarray
     end_lap: np.ndarray
@@ -49,6 +51,7 @@ class _Driver:
     compound: list
     tyre_age: list
     pit_in_t: np.ndarray
+    has_frames: bool = True
 
 
 @dataclass
@@ -98,6 +101,7 @@ class _Race:
                 f_t=f["t"].to_numpy(float),
                 f_in_pit=f["in_pit"].to_numpy(bool),
                 f_down=f["laps_down"].to_numpy(int),
+                f_prog=((f["lap"] - 1) + f["angle"] / TWO_PI).to_numpy(float),
                 retired_t=float(ret.min()) if len(ret) else math.inf,
                 end_t=done["lap_end_t"].to_numpy(float),
                 end_lap=done["lap"].to_numpy(int),
@@ -107,7 +111,16 @@ class _Race:
                 compound=st["compound"].tolist(),
                 tyre_age=st["tyre_age"].tolist(),
                 pit_in_t=np.sort(pit["pit_in_t"].to_numpy(float)),
+                has_frames=len(f) > 0,
             )
+        for code in res["driver"] if len(drivers) else []:  # did-not-start cars have no laps at all
+            if code not in drivers:
+                drivers[code] = _Driver(
+                    f_t=np.zeros(0), f_in_pit=np.zeros(0, bool), f_down=np.zeros(0, int),
+                    f_prog=np.zeros(0), retired_t=math.inf, end_t=np.zeros(0),
+                    end_lap=np.zeros(0, int), cross={}, start_t=np.zeros(1), compound=[None],
+                    tyre_age=[None], pit_in_t=np.zeros(0), has_frames=False,
+                )
         grid = dict(zip(res["driver"], res["grid"], strict=False))
         return _Index(fr, fr["t"].to_numpy(float), drivers, grid)
 
@@ -190,16 +203,22 @@ def _tower(race: _Race, t: float) -> list[dict]:
             "cross": d.cross,
             "compound": d.compound[j], "tyre_age": d.tyre_age[j],
             "stops": int(np.searchsorted(d.pit_in_t, t, side="right")),
-            "out": d.retired_t <= t,
+            "out": d.retired_t <= t or not d.has_frames,
+            "dns": not d.has_frames,
             "pit": bool(d.f_in_pit[i]) if i >= 0 else False,
             "down": int(d.f_down[i]) if i >= 0 else 0,
+            "prog": float(d.f_prog[i]) if i >= 0 else 0.0,
         }
     if not info:
         return []
     grid = ix.grid
+    # Order by track progress (lap + circle angle) so overtakes and pit stops show as they
+    # happen, as in OpenF1's live positions; on the grid, before the field has spread out,
+    # fall back to grid order.
+    started = max(d["prog"] for d in info.values()) >= START_PROGRESS
     order = sorted(
         info,
-        key=lambda c: (-info[c]["n"], info[c]["cross"].get(info[c]["n"], 0.0), grid.get(c, 99)),
+        key=lambda c: (info[c]["dns"], -info[c]["prog"] if started else 0.0, grid.get(c, 99), c),
     )
     lead = order[0]
     leader_n = info[lead]["n"]

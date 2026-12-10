@@ -1,5 +1,6 @@
 import math
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from fixtures.synthetic_race import make_synthetic_race
@@ -90,7 +91,11 @@ def test_tower_midrace_gaps_and_pit(client):
     assert by["BBB"]["gap_to_leader_s"] == pytest.approx(55.0)
     assert by["BBB"]["interval_s"] == pytest.approx(40.0)
     early = client.get(f"{BASE}/tower", params={"t": 105}).json()
-    assert [r["driver"] for r in early] == ["AAA", "BBB", "CCC"]
+    # no one has crossed the line yet: order is by track progress (CCC's 65 s laps beat BBB's 75 s)
+    assert [r["driver"] for r in early] == ["AAA", "CCC", "BBB"]
+    # grid order until the leader has covered a few percent of lap 1
+    grid = client.get(f"{BASE}/tower", params={"t": 100}).json()
+    assert [r["driver"] for r in grid] == ["AAA", "BBB", "CCC"]
 
 
 def test_timeline_contains_red_flag(client):
@@ -221,3 +226,19 @@ def test_race_detail_frame_bounds(client):
     assert j["frames_t0"] <= j["frames_t1"]
     last = client.get(f"{BASE}/frames", params={"t0": j["frames_t1"] - 1, "t1": j["frames_t1"]}).json()["t"]
     assert last[-1] == j["frames_t1"]
+
+
+def test_tower_lists_did_not_start_car_last_as_out(tmp_path, monkeypatch):
+    from boxbox.data import store
+
+    monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
+    key = make_synthetic_race(tmp_path)
+    build_race(key)
+    res = store.read_table(key, "results")
+    dns = res.iloc[[0]].copy()
+    dns[["driver", "status", "position", "grid"]] = ["DDD", "DNS", float("nan"), 4.0]
+    store.write_table(key, "results", pd.concat([res, dns], ignore_index=True))
+    rows = TestClient(create_app()).get(f"{BASE}/tower", params={"t": 300}).json()
+    assert len(rows) == 4
+    assert rows[-1]["driver"] == "DDD" and rows[-1]["status"] == "OUT"
+    assert rows[-1]["gap_to_leader_s"] is None
