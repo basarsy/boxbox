@@ -52,8 +52,16 @@ def reference_lap(
     if c.empty:
         return fallback
     total = float(c["lap_time_s"].median())
-    best = c.iloc[(c["lap_time_s"] - total).abs().argmin()]
-    return _lap_shape(telemetry, best["driver"], best["lap"], total)
+    order = (c["lap_time_s"] - total).abs().argsort(kind="stable")
+    counts = telemetry.groupby(["driver", "lap"]).size()
+    for i in order:
+        row = c.iloc[i]
+        if counts.get((row["driver"], row["lap"]), 0) >= 2:
+            try:
+                return _lap_shape(telemetry, row["driver"], row["lap"], total)
+            except ValueError:
+                continue
+    return fallback
 
 
 def reference_laps_by_lap(

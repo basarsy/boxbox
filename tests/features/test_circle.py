@@ -84,3 +84,12 @@ def test_empty_quali_and_no_clean_laps_raises():
 
 def test_ghost_angle_is_seconds_behind():
     assert ghost_angle(REF, 0.5, 20.0) == pytest.approx((0.5 - 2 * np.pi * 20 / 80) % (2 * np.pi))
+
+
+def test_reference_skips_closest_lap_without_telemetry():
+    laps, tel = _laps_and_tel({1: 120, 2: 90, 3: 91, 4: 100}, clean={2, 3, 4})
+    tel = tel[tel["lap"] != 3]  # median-closest lap (91) has no telemetry
+    fb = fallback_from_quali(_quali())
+    r = reference_lap(laps, tel, 5, fb)
+    assert r.total_s == pytest.approx(91)
+    assert len(r.dist_m) >= 2

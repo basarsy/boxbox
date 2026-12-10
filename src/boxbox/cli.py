@@ -2,7 +2,8 @@ import argparse
 import logging
 
 from boxbox.data.ingest import ingest_race, ingest_seasons
-from boxbox.data.store import RaceKey
+from boxbox.data.store import RaceKey, list_races
+from boxbox.replay.build import build_race
 
 
 def _seasons(s: str) -> list[int]:
@@ -20,6 +21,10 @@ def main(argv: list[str] | None = None) -> None:
     ing.add_argument("--season", required=True, help="e.g. 2024 or 2023-2026")
     ing.add_argument("--round", type=int, default=None)
     ing.add_argument("--force", action="store_true")
+    bld = sub.add_parser("build", help="derive replay artifacts from the raw store")
+    bld.add_argument("--season", type=int, default=None)
+    bld.add_argument("--round", type=int, default=None)
+    bld.add_argument("--all", action="store_true", help="build every ingested race")
     args = p.parse_args(argv)
     if args.cmd == "ingest":
         seasons = _seasons(args.season)
@@ -29,6 +34,16 @@ def main(argv: list[str] | None = None) -> None:
                 print(f"OK {s}/{args.round}" if ok else f"SKIP {s}/{args.round}: session unavailable")
         else:
             ingest_seasons(seasons, force=args.force)
+    elif args.cmd == "build":
+        if args.all:
+            keys = list_races()
+        elif args.season is not None and args.round is not None:
+            keys = [RaceKey(args.season, args.round)]
+        else:
+            p.error("build needs --all or both --season and --round")
+        for key in keys:
+            build_race(key)
+            print(f"BUILT {key.season}/{key.round}")
 
 
 if __name__ == "__main__":
