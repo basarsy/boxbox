@@ -1,7 +1,5 @@
 # boxbox Foundation: Toolchain, Autograd (Phase 0), Data + Circle Replay (Phase 1) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** A working mixed Python/Rust repo. It includes a hand-built NumPy autograd engine with hand-written SGD/Adam (phase 0), plus an OpenF1 data pipeline and a browser replay of any 2023–2026 race on the time-based race circle (phase 1).
 
 **Architecture:** A maturin "mixed" project. Python package `boxbox` lives in `src/boxbox`, and the Rust crate `crates/boxbox-sim` is exposed to Python as `boxbox._sim`. Phase 1 only proves the Rust bridge works; the real simulator comes in phase 3. Ingest writes per-race Parquet/JSON into a local store. A build step derives flags, the track layout, per-lap reference laps and replay frames. FastAPI serves them, and a Vite React+TS app draws the circle on a canvas.
@@ -11,7 +9,7 @@
 - Rust: Rust 1.100, PyO3, maturin.
 - Web: Node 26, Vite, React, TypeScript, Vitest.
 
-**Spec:** `docs/superpowers/specs/2026-12-10-boxbox-design.md`
+**Spec:** `docs/specs/2026-12-10-boxbox-design.md`
 
 ## Global Constraints
 
@@ -22,7 +20,7 @@
 - Circle mapping: **arc length is proportional to time.** The full circle is one reference lap. The reference lap for lap k uses only laps < k (no future data).
 - Lap cleaning **flags** laps; it never deletes them.
 - Network-dependent tests are marked `@pytest.mark.network` and excluded by default.
-- Commits are authored by the repo owner only. Commit messages and files never mention AI tools or assistants. No co-author trailers.
+- Commits are authored by the repo owner only. No co-author trailers.
 - The project name is `boxbox`; "F1" is not used in package/module names.
 
 ## Review Focus
