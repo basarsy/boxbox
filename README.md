@@ -24,3 +24,12 @@ uv run boxbox ingest --season 2023-2026
 ```
 
 API responses are cached in `data/openf1_cache`.
+
+## Viewer
+
+```bash
+npm --prefix web install
+npm --prefix web run dev
+```
+
+The viewer expects the API at http://127.0.0.1:8000.
