@@ -2,12 +2,12 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A working mixed Python/Rust repo. It includes a hand-built NumPy autograd engine with hand-written SGD/Adam (phase 0), plus a FastF1 data pipeline and a browser replay of any 2022–2026 race on the time-based race circle (phase 1).
+**Goal:** A working mixed Python/Rust repo. It includes a hand-built NumPy autograd engine with hand-written SGD/Adam (phase 0), plus an OpenF1 data pipeline and a browser replay of any 2023–2026 race on the time-based race circle (phase 1).
 
 **Architecture:** A maturin "mixed" project. Python package `boxbox` lives in `src/boxbox`, and the Rust crate `crates/boxbox-sim` is exposed to Python as `boxbox._sim`. Phase 1 only proves the Rust bridge works; the real simulator comes in phase 3. Ingest writes per-race Parquet/JSON into a local store. A build step derives flags, the track layout, per-lap reference laps and replay frames. FastAPI serves them, and a Vite React+TS app draws the circle on a canvas.
 
 **Tech Stack:**
-- Python: Python 3.12 managed by uv, NumPy, pandas, pyarrow, DuckDB, FastF1, FastAPI, uvicorn, pytest; PyTorch is used only as a test oracle in phase 0.
+- Python: Python 3.12 managed by uv, NumPy, pandas, pyarrow, DuckDB, httpx (OpenF1 client), FastAPI, uvicorn, pytest; PyTorch is used only as a test oracle in phase 0.
 - Rust: Rust 1.100, PyO3, maturin.
 - Web: Node 26, Vite, React, TypeScript, Vitest.
 
@@ -16,8 +16,8 @@
 ## Global Constraints
 
 - Python 3.12. The simulator crate is Rust via PyO3 + maturin; the viewer is React + TypeScript.
-- Data source is FastF1 only, with no custom scraping. Storage is local Parquet (+ JSON for layouts), queryable with DuckDB. No database server.
-- Seasons 2022–2026; every lap row carries `era`: `"2026"` for season 2026, otherwise `"2022_2025"`.
+- Data sources: OpenF1 (api.openf1.org) and the MultiViewer circuit API only; no HTML scraping (FastF1 dropped: needs a paid F1TV subscription since v3.10). Storage is local Parquet (+ JSON for layouts), queryable with DuckDB. No database server.
+- Seasons 2023–2026 (OpenF1 coverage); every lap row carries `era`: `"2026"` for season 2026, otherwise `"2022_2025"`.
 - From-scratch line: `boxbox.autograd` uses NumPy only (PyTorch may appear **only in its tests** as an oracle). No scikit-learn / LightGBM / XGBoost / ready-made RL libraries anywhere.
 - Circle mapping: **arc length is proportional to time.** The full circle is one reference lap. The reference lap for lap k uses only laps < k (no future data).
 - Lap cleaning **flags** laps; it never deletes them.
@@ -52,8 +52,8 @@ boxbox/
   src/boxbox/autograd/optim.py   # SGD, Adam
   src/boxbox/data/era.py
   src/boxbox/data/store.py       # race dirs, read/write tables, list races
-  src/boxbox/data/transform.py   # pure FastF1 → boxbox table transforms
-  src/boxbox/data/ingest.py      # FastF1 session loading (network)
+  src/boxbox/data/transform.py   # pure OpenF1 → boxbox table transforms
+  src/boxbox/data/ingest.py      # OpenF1 session loading (network); data/openf1.py = HTTP client
   src/boxbox/features/lap_flags.py
   src/boxbox/features/track_layout.py
   src/boxbox/features/circle.py  # ReferenceLap, angle mapping
@@ -98,7 +98,7 @@ Expected: `uv python list --only-installed` shows a 3.12.x entry.
 - Dependencies: numpy, pandas, pyarrow, duckdb, fastf1, fastapi, uvicorn.
 - Dev group: pytest, torch, httpx, ruff, maturin.
 - `[project.scripts] boxbox = "boxbox.cli:main"`.
-- pytest: `addopts = "-m 'not network'"`, `markers = ["network: needs internet (FastF1)"]`, `testpaths = ["tests"]`.
+- pytest: `addopts = "-m 'not network'"`, `markers = ["network: needs internet (OpenF1)"]`, `testpaths = ["tests"]`.
 
 - [ ] **Step 3: Write the Rust crate.** `Cargo.toml`: `crate-type = ["cdylib"]`, `pyo3` with `abi3-py312`. `lib.rs`: `#[pymodule] fn _sim` exporting `version()` = `env!("CARGO_PKG_VERSION")`.
 
@@ -306,6 +306,79 @@ def test_ingest_real_race(tmp_path, monkeypatch):
 
 ---
 
+### Task 4R: Switch the data source to OpenF1 (supersedes Task 4's FastF1 transforms + ingest)
+
+> **Decision (2026-12-10):** FastF1 3.10 requires a paid F1TV subscription, so the owner chose **OpenF1** (free, no account; seasons 2023–2026). Task 4's `era.py`, `store.py` and its store tests stay as built. Its FastF1 `transform.py`/`ingest.py` are rewritten here. **Every store table keeps the exact schema from Task 4 + rulings R3–R6**, so Tasks 5–12 are unaffected. The only exceptions are the corners source (see `corners_frame`) and the seasons range.
+
+**Files:**
+- Create: `src/boxbox/data/openf1.py` (HTTP client: cache, rate limit, retries; also fetches the MultiViewer circuit)
+- Rewrite: `src/boxbox/data/transform.py`, `src/boxbox/data/ingest.py`, `tests/data/test_transform.py`, `tests/data/test_ingest_network.py`
+- Modify: `pyproject.toml` (drop `fastf1`; add `httpx` to runtime deps), `src/boxbox/cli.py` (seasons 2023–2026), `README.md`
+
+**Interfaces:**
+- Consumes: `RaceKey`, store functions, `era_for_season` (Task 4, unchanged).
+- Produces:
+  - `OpenF1Client(cache_dir: Path, min_interval_s: float = 0.4, max_retries: int = 5)`.
+    - `get(endpoint: str, params: dict[str, str | int]) -> list[dict]` → `https://api.openf1.org/v1/{endpoint}`. Keys may carry comparison operators (`{"date>": "..."}`). Raw JSON is cached on disk under `cache_dir`, keyed by a hash of the full URL. A 404 or `{"detail": "No results found."}` returns `[]`. HTTP 429/5xx retries with exponential backoff and honours `Retry-After`. The User-Agent is `boxbox`.
+    - `circuit(circuit_key: int, year: int) -> dict` → `https://api.multiviewer.app/api/v1/circuits/{circuit_key}/{year}`, cached the same way.
+    - Default cache dir: `data/openf1_cache`.
+  - `find_session(client, key: RaceKey, session_name: str) -> dict | None`. Rounds are 1-based among the year's meetings sorted by `date_start`, excluding meetings whose name contains "Testing". It returns the OpenF1 session dict with that `session_name` ("Race" / "Qualifying"), or `None` if the session is missing or `is_cancelled`.
+  - Time base: `t` = seconds since the **race session's** `date_start` (ISO-8601 UTC). Helper `to_t(iso: str, t0: datetime) -> float`.
+  - Pure transforms in `transform.py` take OpenF1 record lists (`list[dict]`) and return DataFrames:
+    - `track_status_frame(race_control: list[dict], t0) -> DataFrame[t, code, message]`. Codes follow the Task 4 convention:
+      - `"1"` green: starts at t = 0, and is set again on a track-wide GREEN/CLEAR.
+      - `"2"` yellow: while any sector has an active YELLOW/DOUBLE YELLOW; a sector CLEAR removes it.
+      - `"4"` SC: "SAFETY CAR DEPLOYED".
+      - `"5"` red: flag RED.
+      - `"6"` VSC: "VIRTUAL SAFETY CAR DEPLOYED".
+      - `"7"` VSC ending: "VIRTUAL SAFETY CAR ENDING".
+      - Output one row per change.
+    - `laps_frame(laps, stints, pits, positions, track_status: DataFrame, driver_codes: dict[int, str], t0, season) -> DataFrame` with the **same columns as Task 4 + R3**:
+      - `lap_start_t` comes from `date_start`.
+      - `lap_time_s` = `lap_duration` (None → NaN).
+      - `lap_end_t` = start + duration; if the duration is missing, use the next lap's start; if neither exists, NaN.
+      - `compound` and `tyre_age` come from the stints: `tyre_age = tyre_age_at_start + lap − lap_start`.
+      - `pit_in` = a `/pit` record exists with this `lap_number`; `pit_in_t` = that record's `date`.
+      - `pit_out` = `is_pit_out_lap`; `pit_out_t` = the previous lap's pit `date` + `pit_duration`.
+      - `track_status` = the distinct codes active during [start, end], concatenated in order of appearance (e.g. `"14"`).
+      - `position` = the last `/position` value at or before `lap_end_t`.
+      - `era` = `era_for_season(season)`.
+    - `telemetry_frame(car_data, location, laps_df, driver: str, t0) -> DataFrame[driver, lap, t, dist_m, x, y, speed, throttle, brake, drs]`:
+      - Rows are on `location` timestamps, with `car_data` attached by nearest time (`merge_asof`, tolerance 0.3 s).
+      - `lap` is assigned from the `laps_df` start/end intervals for that driver; rows outside every lap are dropped.
+      - `dist_m` is the cumulative trapezoid integral of speed (km/h ÷ 3.6) over t, restarting at 0 each lap.
+    - `results_frame(session_result, drivers) -> DataFrame[R4 columns]`. `status` is:
+      - `"Finished"`, or `"+N Lap"` (from `gap_to_leader` like `"+1 LAP"`);
+      - `"DNF"`/`"DNS"`/`"DSQ"` from the flags.
+      - If `session_result` is empty, use the final `/position` with status `"Finished"`.
+      - The colour is `"#" + team_colour` (fallback `"#888888"`).
+    - `weather_frame(weather, t0)` with the R5 columns (`rain` = `rainfall > 0`) and `race_control_frame(race_control, t0)` with the R5 columns (`text` = `message`).
+    - `corners_frame(circuit: dict, ref_x, ref_y, ref_dist) -> DataFrame[number, letter, dist_m]`. Each MultiViewer corner `trackPosition` (same x/y units as OpenF1 location) is projected to its nearest point on a reference lap's path. `letter` = the corner's `letter` field or `""`. Output is sorted by `number`.
+    - `lap_trace(car_data, location, lap: dict, t0) -> DataFrame[dist_m, t, x, y]` for one lap, with `t` measured from the lap start. It is used for `quali_ref` (the fastest Qualifying lap by `lap_duration`) and for the corner-projection reference (the race's fastest lap).
+  - `ingest_race(key, force=False, client=None) -> RaceKey | None` writes the same tables and `meta.json` as Task 4 + R3–R6. It returns `None` (logging `SKIP s/r: reason`) if the race session can't be found. Car data and location are fetched **per driver** to keep responses small.
+  - CLI: `--season 2023-2026`. `era_for_season` is unchanged (`2022_2025` names the regulation set).
+
+- [ ] **Step 1: Write the failing tests** (pure transforms, using small hand-built OpenF1-shaped dict lists):
+  - `test_track_status_sequence`: race control (yellow S3 → clear S3 → SC deployed → green → red) → codes `["1","2","1","4","1","5"]` at the right `t`.
+  - `test_laps_frame_pits_stints_status`: 2 drivers × 4 laps. Driver 1 pits on lap 2 (pit record lap 2, date, `pit_duration` 22.0) → lap 2 has `pit_in` with `pit_in_t`; lap 3 has `pit_out` with `pit_out_t = pit_in_t + 22.0`; the tyre age resets at the stint change; an SC during lap 3 → `track_status` contains `"4"`; a missing `lap_duration` on lap 1 → `lap_end_t` = the next lap's start; season 2024 → `era == "2022_2025"`.
+  - `test_telemetry_distance_integrates_speed`: a constant 360 km/h for 10 s → `dist_m` at the end ≈ 1000 (±1); it restarts at 0 on the next lap.
+  - `test_results_status_mapping`: Finished, `+1 LAP` → `"+1 Lap"`, dnf → `"DNF"`, and the colour gets `#`.
+  - `test_corners_projected_onto_reference_path`: a circular path with 4 corners at 0°, 90°, 180° and 270° → `dist_m` ≈ 0, L/4, L/2 and 3L/4.
+  - `test_client_caches_and_retries(tmp_path)`: uses `httpx.MockTransport`. The first call returns 429 then 200 → one result. A second identical call makes no HTTP request (served from cache). "No results found." → `[]`.
+  - Keep the Task 4 store/era tests passing.
+  - Network test `test_ingest_real_race` (2024 round 1) asserts:
+    - 20 drivers and `lap.max() == 57`;
+    - `quali_ref` has > 100 rows;
+    - `corners` has ≥ 15 rows, with strictly increasing `dist_m` all < 6000;
+    - `track_status` contains `"1"`;
+    - for clean laps, the median of each lap's max `dist_m` is between 5200 and 5600 (Bahrain ≈ 5412 m).
+- [ ] **Step 2: Run** `uv run pytest tests/data -v` → FAIL.
+- [ ] **Step 3: Implement** `openf1.py`, `transform.py`, `ingest.py`; update the CLI and pyproject (`uv lock`).
+- [ ] **Step 4: Run** `uv run pytest tests/data -v` → PASS, then `uv run pytest tests/data -m network -v` → PASS. Fix any real-data quirks and add a unit test for each.
+- [ ] **Step 5: Commit** `git commit -m "feat(data): switch ingest to OpenF1"`
+
+---
+
 ### Task 5: Lap flags
 
 **Files:**
@@ -344,7 +417,7 @@ def test_ingest_real_race(tmp_path, monkeypatch):
 - Test: `tests/features/test_track_layout.py`
 
 **Interfaces:**
-- Consumes: telemetry frame columns (Task 4) and FastF1 `circuit_info.corners` (columns `Number`, `Letter`, `Distance`).
+- Consumes: telemetry frame columns (Task 4) and the `corners` table (Task 4R: number, letter, dist_m).
 - Produces dataclasses:
   - `Corner(number: int, letter: str, dist_m: float)`.
   - `MiniSector(index: int, start_m: float, end_m: float, kind: str)`, where `kind ∈ {"slow","medium","fast","straight","traction"}`.
@@ -573,7 +646,7 @@ test("interpolation never goes backwards", () => {
   - the 2026 race's `drs` list is allowed to be empty;
   - the 2026 laps have `era == "2026"`.
 - [ ] **Step 2: Run** `uv run pytest tests/test_e2e_network.py -m network -v` → FAIL first, then fix any real-data mismatches (column names, missing channels), with a unit test added for each fix.
-- [ ] **Step 3: Backfill** `uv run boxbox ingest --season 2022-2026` then `uv run boxbox build --all`. Expected: every race is either built or logged as `SKIP` with a reason. Record the skip list in the README.
+- [ ] **Step 3: Backfill** `uv run boxbox ingest --season 2023-2026` then `uv run boxbox build --all`. Expected: every race is either built or logged as `SKIP` with a reason. Record the skip list in the README.
 - [ ] **Step 4: Manual check** of three real races in the viewer: one dry, one wet (e.g. a 2024 wet race), and one with a red flag. The circle, pit arc, tower, timeline and inset should look right.
 - [ ] **Step 5: Commit** `git commit -m "test: real-data end-to-end; document backfill"`
 
