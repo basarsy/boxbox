@@ -191,10 +191,11 @@ export default function App() {
   const [sel, setSel] = useState<RaceSummary | null>(null);
   const [loaded, setLoaded] = useState<{ key: string; data: Loaded } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [racesLoaded, setRacesLoaded] = useState(false);
 
   useEffect(() => {
     fetchRaces()
-      .then((r) => { setRaces(r); setSel(r[0] ?? null); })
+      .then((r) => { setRaces(r); setSel(r[0] ?? null); setRacesLoaded(true); })
       .catch((e: Error) => setError(e.message));
   }, []);
 
@@ -212,6 +213,9 @@ export default function App() {
   return (
     <div className="app">
       <header>
+        {racesLoaded && races.length === 0 ? (
+          <span className="empty">No races built yet — run `uv run boxbox build --all`</span>
+        ) : (
         <select
           value={sel ? `${sel.season}/${sel.round}` : ""}
           onChange={(e) => {
@@ -225,6 +229,7 @@ export default function App() {
             </option>
           ))}
         </select>
+        )}
         {error && <span className="error">{error}</span>}
       </header>
       {sel && data && <Viewer key={`${sel.season}/${sel.round}`} season={sel.season} round={sel.round} data={data} />}

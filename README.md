@@ -2,6 +2,15 @@
 
 Race-strategy tooling: Python plus a Rust simulator crate (PyO3 / maturin).
 
+## Prerequisites
+
+- **Rust**, via [rustup](https://rustup.rs) with the MSVC toolchain. On Windows that needs the Visual
+  Studio Build Tools with the "Desktop development with C++" workload. `uv sync` builds the Rust
+  extension, so it fails without this.
+- **Node** 26 or newer (developed on v26.14.0) for the viewer in `web/`.
+- **uv** (installed below).
+- **Graphviz** binaries on `PATH` (`winget install Graphviz.Graphviz`), only for the `notebooks` group.
+
 ## Setup
 
 ```bash
@@ -57,26 +66,38 @@ npm --prefix web run dev
 ```
 
 The viewer expects the API at http://127.0.0.1:8000 and is served from
-http://localhost:5173 or http://127.0.0.1:5173.
+http://localhost:5173 or http://127.0.0.1:5173. For real data, build the races first, then start the
+API and the viewer in two shells:
 
-Playback bounds: `t0` is the first frame time of the `[0, 120]` s frames window, `t1` the end of
-the last track-status span from `/timeline`.
+```bash
+uv run boxbox serve          # API at http://127.0.0.1:8000
+npm --prefix web run dev     # viewer at http://localhost:5173
+```
+
+Playback bounds come from `frames_t0` and `frames_t1` on the race detail endpoint
+(`/api/races/{season}/{round}`): the first and last frame times of the built race.
 
 ### Manual check with the synthetic race
 
 ```bash
-# 1. build a synthetic store
+# 1. build a synthetic store (repo-relative, git-ignored under data/)
 uv run python -c "
 import sys, os; sys.path.insert(0, '.')
 from pathlib import Path
 from tests.fixtures.synthetic_race import make_synthetic_race
 from boxbox.replay.build import build_race
-root = Path('/tmp/boxbox-synth'); root.mkdir(exist_ok=True)
+root = Path('data/synth'); root.mkdir(parents=True, exist_ok=True)
 k = make_synthetic_race(root); os.environ['BOXBOX_DATA'] = str(root); build_race(k)"
-# 2. serve it
-BOXBOX_DATA=/tmp/boxbox-synth uv run uvicorn --factory boxbox.api.app:create_app
+# 2. serve it (Git Bash)
+BOXBOX_DATA=data/synth uv run boxbox serve
 # 3. in another shell
 npm --prefix web run dev
+```
+
+In PowerShell, step 2 is:
+
+```powershell
+$env:BOXBOX_DATA="data/synth"; uv run boxbox serve
 ```
 
 Open the viewer and check:

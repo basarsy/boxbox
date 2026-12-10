@@ -5,7 +5,6 @@ __pycache__/
 target/
 node_modules/
 web/dist/
-.superpowers/
 *.pyd
 *.so
 *.pdb

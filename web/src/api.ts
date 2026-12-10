@@ -54,7 +54,7 @@ export interface TowerRow {
   position: number;
   driver: string;
   gap_to_leader_s: number | string | null;
-  interval_s: number | null;
+  interval_s: number | string | null;
   compound: Compound | null;
   tyre_age: number | null;
   stops: number;
