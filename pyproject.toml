@@ -35,5 +35,5 @@ features = ["pyo3/extension-module"]
 
 [tool.pytest.ini_options]
 addopts = "-m 'not network'"
-markers = ["network: needs internet (FastF1)"]
+markers = ["network: needs internet (OpenF1)"]
 testpaths = ["tests"]

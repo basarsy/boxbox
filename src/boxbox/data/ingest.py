@@ -51,6 +51,15 @@ def _quali_ref(client: OpenF1Client, quali: dict) -> pd.DataFrame:
     return lap_trace(car, loc, best, start - timedelta(seconds=0))[["dist_m", "t"]]
 
 
+def warn_missing_telemetry(key: RaceKey, laps_df: pd.DataFrame, tel: pd.DataFrame) -> None:
+    """Warn about drivers who completed laps but have no telemetry (e.g. no location feed)."""
+    timed = laps_df.dropna(subset=["lap_start_t", "lap_end_t"])
+    have = set(tel["driver"]) if len(tel) else set()
+    for code in sorted(set(timed["driver"]) - have):
+        log.warning("no location telemetry for %s in %s/%s; the car will not appear in the replay",
+                    code, key.season, key.round)
+
+
 def ingest_race(key: RaceKey, force: bool = False, client: OpenF1Client | None = None) -> RaceKey | None:
     if not force and (store.race_dir(key) / "meta.json").exists():
         return key
@@ -96,6 +105,7 @@ def ingest_race(key: RaceKey, force: bool = False, client: OpenF1Client | None =
             loc = _window(client, "location", sk, n, start, end)
             tel_parts.append(telemetry_frame(car, loc, laps_df, code, t0))
         tel = pd.concat(tel_parts, ignore_index=True)
+        warn_missing_telemetry(key, laps_df, tel)
 
         # corners: project MultiViewer corner positions onto the fastest clean race lap's path
         clean = laps_df[~laps_df["pit_in"] & ~laps_df["pit_out"] & (laps_df["lap"] > 1)].dropna(subset=["lap_time_s"])

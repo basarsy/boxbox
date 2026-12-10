@@ -1,6 +1,7 @@
 """Replay API: serves stored, built race data to the viewer."""
 
 import math
+from collections import OrderedDict
 from dataclasses import dataclass
 
 import numpy as np
@@ -15,6 +16,7 @@ from boxbox.features.track_layout import layout_from_dict
 
 MAX_WINDOW_S = 125.0  # viewer asks for 120 s windows plus 1 s overlap (web/src/playback/windows.ts)
 START_PROGRESS = 0.03  # lap fraction the leader must cover before the tower orders by progress
+MAX_CACHED_RACES = 3
 FRAME_COLS = ["angle", "lap", "x", "y", "in_pit", "laps_down", "retired", "stale"]
 
 
@@ -212,9 +214,9 @@ def _tower(race: _Race, t: float) -> list[dict]:
     if not info:
         return []
     grid = ix.grid
-    # Retired cars rank below every running car. Order by track progress (lap + circle angle) so overtakes and pit stops show as they
-    # happen, as in OpenF1's live positions; on the grid, before the field has spread out,
-    # fall back to grid order.
+    # Retired cars rank below every running car. Order by track progress (lap + circle
+    # angle) so overtakes and pit stops show as they happen, as in OpenF1's live
+    # positions; on the grid, before the field has spread out, fall back to grid order.
     started = max(d["prog"] for d in info.values()) >= START_PROGRESS
     order = sorted(
         info,
@@ -280,7 +282,8 @@ def create_app() -> FastAPI:
         CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_methods=["*"], allow_headers=["*"],
     )
-    cache: dict[RaceKey, tuple[float, _Race]] = {}
+    cache: OrderedDict[RaceKey, tuple[float, _Race]] = OrderedDict()
+    app.state.race_cache = cache
 
     def race_for(season: int, rnd: int) -> _Race:
         key = RaceKey(season, rnd)
@@ -291,6 +294,9 @@ def create_app() -> FastAPI:
         hit = cache.get(key)
         if hit is None or hit[0] != mtime:
             hit = cache[key] = (mtime, _Race(key))
+        cache.move_to_end(key)
+        while len(cache) > MAX_CACHED_RACES:
+            cache.popitem(last=False)
         return hit[1]
 
     @app.get("/api/races")

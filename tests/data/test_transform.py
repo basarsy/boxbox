@@ -289,3 +289,21 @@ def test_renumbered_pit_record_does_not_overwrite_the_one_stamped_there():
             {"driver_number": 1, "lap_number": 46, "date": iso(215), "lane_duration": 20.0}]
     df = laps_frame(_stop_laps(), [], pits, [], track_status_frame([], T0), {1: "VER"}, T0, 2026)
     assert df["pit_exit_t"][1] == 210.0 and df["pit_in_t"][1] == 192.0
+
+
+def test_warn_when_driver_has_laps_but_no_telemetry(caplog):
+    import logging
+
+    import pandas as pd
+
+    from boxbox.data.ingest import warn_missing_telemetry
+    from boxbox.data.store import RaceKey
+
+    laps = pd.DataFrame({"driver": ["AAA", "AAA", "BBB"], "lap": [1, 2, 1],
+                         "lap_start_t": [0.0, 60.0, 0.0], "lap_end_t": [60.0, 120.0, 61.0]})
+    tel = pd.DataFrame({"driver": ["AAA"], "lap": [1]})
+    with caplog.at_level(logging.WARNING, logger="boxbox"):
+        warn_missing_telemetry(RaceKey(2024, 7), laps, tel)
+    assert len(caplog.records) == 1
+    msg = caplog.records[0].getMessage()
+    assert "BBB" in msg and "2024" in msg and "AAA" not in msg
