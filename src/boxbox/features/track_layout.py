@@ -7,10 +7,13 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-PIT_DEVIATION_M = 25.0
+PIT_DEVIATION_M = 10.0  # pit lanes run ~15 m or more from the racing line; racing lines differ by < 6 m
+PIT_MIN_RUN = 3  # consecutive off-track samples needed to call a pit lane
 DRS_OPEN_CODE = 10
 DRS_BIN_M = 5.0
-DRS_MIN_FRACTION = 0.3
+DRS_MERGE_GAP_M = 50.0
+DRS_MIN_ZONE_M = 50.0
+DRS_MIN_FRACTION = 0.5  # of the busiest bin: DRS only opens for cars within 1 s, so absolute rates are low
 
 
 @dataclass
@@ -70,13 +73,33 @@ def _mini_sectors(ref: pd.DataFrame, length: float, n: int) -> list[MiniSector]:
 
 
 def _deviation(lap: pd.DataFrame, cx: np.ndarray, cy: np.ndarray, scale: float) -> tuple:
+    """Distance of each lap sample (metres) to the centreline polyline, plus its ``dist_m``.
+
+    Distances are to the line segments, not just the vertices, so a coarsely sampled
+    centreline does not add phantom deviation. Samples or vertices with NaN x/y are dropped.
+    """
     x = lap["x"].to_numpy(float) * scale
     y = lap["y"].to_numpy(float) * scale
-    d = np.sqrt((x[:, None] - cx[None, :]) ** 2 + (y[:, None] - cy[None, :]) ** 2).min(axis=1)
-    return lap["dist_m"].to_numpy(float), d
+    d = lap["dist_m"].to_numpy(float)
+    ok = np.isfinite(x) & np.isfinite(y) & np.isfinite(d)
+    x, y, d = x[ok], y[ok], d[ok]
+    v = np.isfinite(cx) & np.isfinite(cy)
+    ax, ay = cx[v][:-1], cy[v][:-1]
+    bx, by = cx[v][1:], cy[v][1:]
+    if len(ax) == 0 or len(x) == 0:
+        return d, np.full(len(d), np.inf)
+    ex, ey = bx - ax, by - ay
+    len2 = ex * ex + ey * ey
+    px, py = x[:, None] - ax[None, :], y[:, None] - ay[None, :]
+    u = np.divide(px * ex + py * ey, len2, out=np.zeros_like(px), where=len2 > 0)
+    u = np.clip(u, 0.0, 1.0)
+    dev = np.sqrt((px - u * ex) ** 2 + (py - u * ey) ** 2).min(axis=1)
+    return d, dev
 
 
 def _pit_points(in_laps, out_laps, cx, cy, scale) -> tuple[float, float]:
+    """Entry = start of the run of off-track samples that lasts to the end of an in-lap;
+    exit = end of the run of off-track samples at the start of an out-lap."""
     entries, exits = [], []
     for lap in in_laps:
         if lap.empty:
@@ -84,15 +107,15 @@ def _pit_points(in_laps, out_laps, cx, cy, scale) -> tuple[float, float]:
         dist, dev = _deviation(lap, cx, cy, scale)
         near = np.flatnonzero(dev <= PIT_DEVIATION_M)
         k = (near[-1] + 1) if near.size else 0
-        if k < len(dist):
+        if len(dist) - k >= PIT_MIN_RUN:
             entries.append(dist[k])
     for lap in out_laps:
         if lap.empty:
             continue
         dist, dev = _deviation(lap, cx, cy, scale)
-        far = np.flatnonzero(dev > PIT_DEVIATION_M)
-        k = (far[-1] + 1) if far.size else 0
-        if far.size and k < len(dist):
+        near = np.flatnonzero(dev <= PIT_DEVIATION_M)
+        k = near[0] if near.size else len(dist)
+        if k >= PIT_MIN_RUN and k < len(dist):
             exits.append(dist[k])
     return (
         float(np.median(entries)) if entries else float("nan"),
@@ -114,7 +137,7 @@ def _drs_zones(drs_laps: list[pd.DataFrame], length: float) -> list[tuple[float,
     total = np.bincount(bins, minlength=nb)
     opened = np.bincount(bins, weights=is_open, minlength=nb)
     frac = np.divide(opened, total, out=np.zeros(nb), where=total > 0)
-    flags = frac >= DRS_MIN_FRACTION
+    flags = (frac >= DRS_MIN_FRACTION * frac.max()) if frac.max() > 0 else np.zeros(nb, dtype=bool)
     zones: list[tuple[float, float]] = []
     start = None
     for i, f in enumerate(flags):
@@ -125,7 +148,13 @@ def _drs_zones(drs_laps: list[pd.DataFrame], length: float) -> list[tuple[float,
             start = None
     if start is not None:
         zones.append((start * DRS_BIN_M, min(nb * DRS_BIN_M, length)))
-    return zones
+    merged: list[tuple[float, float]] = []
+    for a, b in zones:  # close small holes left by sparse samples, then drop slivers
+        if merged and a - merged[-1][1] <= DRS_MERGE_GAP_M:
+            merged[-1] = (merged[-1][0], b)
+        else:
+            merged.append((a, b))
+    return [(a, b) for a, b in merged if b - a >= DRS_MIN_ZONE_M]
 
 
 def build_layout(

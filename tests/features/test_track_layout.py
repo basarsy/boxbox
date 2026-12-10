@@ -3,6 +3,7 @@ import math
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from boxbox.features.track_layout import (
     build_layout,
@@ -132,3 +133,62 @@ def test_layout_json_round_trip():
     assert back.pit_entry_m == lay.pit_entry_m
     np.testing.assert_allclose(back.centre_x, lay.centre_x)
     np.testing.assert_allclose(back.centre_dist, lay.centre_dist)
+
+
+def test_pit_lane_close_to_track_up_to_the_line_is_detected():
+    # a pit lane only 15 m from the racing line that runs on to the start/finish line
+    ins = [_lap(radius_fn=lambda d: R + 15 if d >= 940 else R)]
+    outs = [_lap(radius_fn=lambda d: R + 15 if d < 130 else R)]
+    lay = _build(_lap(), in_laps=ins, out_laps=outs)
+    assert abs(lay.pit_entry_m - 940) <= 5
+    assert abs(lay.pit_exit_m - 130) <= 5
+
+
+def test_deviation_measured_to_segments_not_vertices():
+    from boxbox.features.track_layout import _deviation
+
+    cx = np.array([0.0, 100.0, 200.0])
+    cy = np.zeros(3)
+    lap = pd.DataFrame({"x": [50.0, 150.0], "y": [0.0, 3.0], "dist_m": [50.0, 150.0]})
+    _, dev = _deviation(lap, cx, cy, 1.0)
+    assert dev == pytest.approx([0.0, 3.0])
+
+
+def test_nan_in_reference_xy_does_not_poison_pit_detection():
+    ref = _lap()
+    ref.loc[10, ["x", "y"]] = np.nan
+    ins = [_lap(radius_fn=lambda d: R + 40 if d >= 950 else R)]
+    outs = [_lap(radius_fn=lambda d: R + 40 if d < 120 else R)]
+    lay = _build(ref, in_laps=ins, out_laps=outs)
+    assert abs(lay.pit_entry_m - 950) <= 5
+    assert abs(lay.pit_exit_m - 120) <= 5
+
+
+def test_nan_in_pit_lap_samples_is_ignored():
+    ins = [_lap(radius_fn=lambda d: R + 40 if d >= 950 else R)]
+    ins[0].loc[5, ["x", "y"]] = np.nan
+    lay = _build(_lap(), in_laps=ins)
+    assert abs(lay.pit_entry_m - 950) <= 5
+
+
+def test_drs_zone_found_when_only_a_minority_of_laps_open_it():
+    # DRS only opens for cars in traffic: ~20% of samples in the zone, none elsewhere
+    laps = [_lap(drs_fn=lambda d, i=i: 12 if (100 <= d < 300 and i % 5 == 0) else 0) for i in range(10)]
+    laps += [_lap(drs_fn=lambda d, i=i: 12 if (100 <= d < 300 and i % 5 == 0) else 0) for i in range(10)]
+    lay = _build(_lap(), drs_laps=laps)
+    assert len(lay.drs_zones) == 1
+    s, e = lay.drs_zones[0]
+    assert abs(s - 100) <= 5 and abs(e - 300) <= 5
+
+
+def test_drs_zone_holes_closed_and_slivers_dropped():
+    # a 10 m hole inside the zone and an isolated 10 m blip elsewhere
+    def f(d):
+        if 100 <= d < 300 and not 190 <= d < 200:
+            return 12
+        return 12 if 700 <= d < 710 else 0
+
+    lay = _build(_lap(), drs_laps=[_lap(drs_fn=f)])
+    assert len(lay.drs_zones) == 1
+    s, e = lay.drs_zones[0]
+    assert abs(s - 100) <= 5 and abs(e - 300) <= 5
