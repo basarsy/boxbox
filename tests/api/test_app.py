@@ -85,7 +85,10 @@ def test_tower_midrace_gaps_and_pit(client):
     by = {r["driver"]: r for r in rows}
     assert by["BBB"]["status"] == "PIT"
     assert by["AAA"]["gap_to_leader_s"] == 0
-    assert isinstance(by["BBB"]["gap_to_leader_s"], (int, float, str))
+    # AAA crossed lap 4 at 340, CCC lap 3 at 295, BBB lap 3 at 335 (AAA lap 3: 280)
+    assert [r["driver"] for r in rows] == ["AAA", "CCC", "BBB"]
+    assert by["BBB"]["gap_to_leader_s"] == pytest.approx(55.0)
+    assert by["BBB"]["interval_s"] == pytest.approx(40.0)
     early = client.get(f"{BASE}/tower", params={"t": 105}).json()
     assert [r["driver"] for r in early] == ["AAA", "BBB", "CCC"]
 
@@ -102,3 +105,108 @@ def test_unknown_race_404(client):
     assert client.get("/api/races/1999/1").status_code == 404
     assert client.get("/api/races/1999/1/timeline").status_code == 404
     assert client.get("/api/races/1999/1/tower", params={"t": 1}).status_code == 404
+
+
+def test_tower_same_lap_gap_and_interval(client):
+    # t=300: AAA crossed lap 3 at 280, CCC at 295, BBB crossed lap 2 at 250
+    rows = client.get(f"{BASE}/tower", params={"t": 300}).json()
+    by = {r["driver"]: r for r in rows}
+    assert [r["driver"] for r in rows] == ["AAA", "CCC", "BBB"]
+    assert by["AAA"]["gap_to_leader_s"] == 0 and by["AAA"]["interval_s"] is None
+    assert by["CCC"]["gap_to_leader_s"] == pytest.approx(15.0)
+    assert by["CCC"]["interval_s"] == pytest.approx(15.0)
+    assert by["BBB"]["gap_to_leader_s"] == pytest.approx(30.0)
+    assert by["BBB"]["interval_s"] == pytest.approx(20.0)
+
+
+def test_tower_lapped_string_and_out(client):
+    by = {r["driver"]: r for r in client.get(f"{BASE}/tower", params={"t": 480}).json()}
+    assert by["BBB"]["gap_to_leader_s"] == "+1L"
+    assert by["CCC"]["status"] == "OUT"
+
+
+def test_tower_empty_laps_returns_empty(tmp_path, monkeypatch):
+    from boxbox.data import store
+
+    monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
+    key = make_synthetic_race(tmp_path)
+    build_race(key)
+    lf = store.read_table(key, "laps_flagged")
+    store.write_table(key, "laps_flagged", lf.iloc[0:0])
+    r = TestClient(create_app()).get(f"{BASE}/tower", params={"t": 200})
+    assert r.status_code == 200 and r.json() == []
+
+
+def test_cors_allows_viewer_origin(client):
+    r = client.get("/api/races", headers={"Origin": "http://localhost:5173"})
+    assert r.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_frames_nan_window_is_422(client):
+    assert client.get(f"{BASE}/frames", params={"t0": "nan", "t1": 10}).status_code == 422
+    assert client.get(f"{BASE}/frames", params={"t0": 1, "t1": "nan"}).status_code == 422
+
+
+def test_rebuild_is_picked_up(client, tmp_path):
+    import os
+
+    from boxbox.data import store
+
+    assert client.get(f"{BASE}/timeline").json()["track_status"][-1]["code"] == "1"
+    p = store.race_dir(make_key()) / "frames.parquet"
+    st = os.stat(p)
+    os.utime(p, (st.st_atime, st.st_mtime + 10))
+    ts = store.read_table(make_key(), "track_status")
+    ts.loc[ts.index[-1], "code"] = "2"
+    store.write_table(make_key(), "track_status", ts)
+    os.utime(p, (st.st_atime, st.st_mtime + 10))
+    assert client.get(f"{BASE}/timeline").json()["track_status"][-1]["code"] == "2"
+
+
+def make_key():
+    from boxbox.data.store import RaceKey
+
+    return RaceKey(2024, 1)
+
+
+def test_tower_fast_on_large_race(tmp_path, monkeypatch):
+    import time
+
+    import numpy as np
+    import pandas as pd
+
+    monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
+    from boxbox.data import store
+
+    key = make_key()
+    drivers = [f"D{i:02d}" for i in range(20)]
+    n = 30_000
+    t = np.arange(n) / 4.0
+    frames = pd.concat([
+        pd.DataFrame({
+            "t": t, "driver": d, "lap": 1 + (t // 90).astype(int), "dist_m": 0.0, "angle": 0.0,
+            "x": 0.0, "y": 0.0, "in_pit": False, "laps_down": 0, "retired": False,
+            "stale": False,
+        }) for d in drivers
+    ], ignore_index=True)
+    rows = []
+    for i, d in enumerate(drivers):
+        for lap in range(1, 83):
+            rows.append({
+                "driver": d, "lap": lap, "compound": "SOFT", "tyre_age": lap, "stint": 1,
+                "pit_in": lap % 30 == 0, "pit_out": False,
+                "pit_in_t": (lap - 1) * 90.0 + 85 if lap % 30 == 0 else np.nan,
+                "pit_out_t": np.nan, "lap_start_t": (lap - 1) * 90.0 + i * 0.1,
+                "lap_end_t": lap * 90.0 + i * 0.1,
+            })
+    store.write_table(key, "frames", frames)
+    store.write_table(key, "laps_flagged", pd.DataFrame(rows))
+    store.write_table(key, "results", pd.DataFrame({"driver": drivers, "grid": range(1, 21)}))
+    store.write_json(key, "meta", {"name": "Big", "total_laps": 82, "drivers": []})
+    c = TestClient(create_app())
+    assert c.get(f"{BASE}/tower", params={"t": 100}).status_code == 200  # warm-up
+    t0 = time.perf_counter()
+    r = c.get(f"{BASE}/tower", params={"t": 3000})
+    dt = time.perf_counter() - t0
+    assert r.status_code == 200 and len(r.json()) == 20
+    assert dt < 0.05, dt

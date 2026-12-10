@@ -1,6 +1,7 @@
 """Replay API: serves stored, built race data to the viewer."""
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -35,6 +36,29 @@ def _col(s: pd.Series) -> list:
     return clean(s.astype(object).where(s.notna(), None).tolist())
 
 
+@dataclass
+class _Driver:
+    f_t: np.ndarray
+    f_in_pit: np.ndarray
+    f_down: np.ndarray
+    retired_t: float
+    end_t: np.ndarray
+    end_lap: np.ndarray
+    cross: dict
+    start_t: np.ndarray
+    compound: list
+    tyre_age: list
+    pit_in_t: np.ndarray
+
+
+@dataclass
+class _Index:
+    frames_by_t: pd.DataFrame
+    frame_t: np.ndarray
+    drivers: dict
+    grid: dict
+
+
 class _Race:
     """Lazy per-race table cache."""
 
@@ -46,6 +70,46 @@ class _Race:
         if name not in self._c:
             self._c[name] = store.read_table(self.key, name)
         return self._c[name]
+
+    def index(self) -> _Index:
+        if "_index" not in self._c:
+            self._c["_index"] = self._build_index()
+        return self._c["_index"]
+
+    def _build_index(self) -> _Index:
+        fr = self.table("frames").sort_values("t", kind="stable").reset_index(drop=True)
+        laps = self.table("laps_flagged")
+        res = self.table("results")
+        fdrv = {code: g for code, g in fr.groupby("driver")}
+        drivers = {}
+        for code, g in laps.groupby("driver"):
+            f = fdrv.get(code)
+            if f is None:
+                f = fr.iloc[0:0]
+            ret = f.loc[f["retired"].astype(bool), "t"]
+            g = g.sort_values("lap", kind="stable")
+            done = g[g["lap_end_t"].notna()].sort_values("lap_end_t", kind="stable")
+            st = g.sort_values("lap_start_t", kind="stable")
+            st = st[st["lap_start_t"].notna()]
+            if st.empty:
+                st = g
+            pit = g[g["pit_in"].fillna(False).astype(bool) & g["pit_in_t"].notna()]
+            drivers[code] = _Driver(
+                f_t=f["t"].to_numpy(float),
+                f_in_pit=f["in_pit"].to_numpy(bool),
+                f_down=f["laps_down"].to_numpy(int),
+                retired_t=float(ret.min()) if len(ret) else math.inf,
+                end_t=done["lap_end_t"].to_numpy(float),
+                end_lap=done["lap"].to_numpy(int),
+                cross=dict(zip(done["lap"].astype(int), done["lap_end_t"], strict=True)),
+                start_t=st["lap_start_t"].to_numpy(float) if st["lap_start_t"].notna().all()
+                else np.zeros(len(st)),
+                compound=st["compound"].tolist(),
+                tyre_age=st["tyre_age"].tolist(),
+                pit_in_t=np.sort(pit["pit_in_t"].to_numpy(float)),
+            )
+        grid = dict(zip(res["driver"], res["grid"], strict=False))
+        return _Index(fr, fr["t"].to_numpy(float), drivers, grid)
 
     def json(self, name: str):
         if name not in self._c:
@@ -97,12 +161,14 @@ def _circle(race: _Race, lap: int) -> dict:
 
 
 def _frames(race: _Race, t0: float, t1: float) -> dict:
-    fr = race.table("frames")
-    w = fr[(fr["t"] >= t0) & (fr["t"] <= t1)]
+    ix = race.index()
+    lo = np.searchsorted(ix.frame_t, t0, side="left")
+    hi = np.searchsorted(ix.frame_t, t1, side="right")
+    w = ix.frames_by_t.iloc[lo:hi]
     ts = np.sort(w["t"].unique())
     cars = {}
     for code, g in w.groupby("driver", sort=True):
-        g = g.set_index("t").reindex(ts)
+        g = g.drop_duplicates("t", keep="first").set_index("t").reindex(ts)
         cars[code] = {c: _col(g[c]) for c in FRAME_COLS}
     return clean({"t": ts, "cars": cars})
 
@@ -112,30 +178,25 @@ def _fmt_lapped(k: int) -> str:
 
 
 def _tower(race: _Race, t: float) -> list[dict]:
-    laps = race.table("laps_flagged")
-    fr = race.table("frames")
-    results = race.table("results")
-    grid = dict(zip(results["driver"], results["grid"], strict=False))
-    upto = fr[fr["t"] <= t]
-    last = upto.sort_values("t", kind="stable").groupby("driver").tail(1).set_index("driver")
-
+    ix = race.index()
     info = {}
-    for code, g in laps.groupby("driver"):
-        done = g[g["lap_end_t"].notna() & (g["lap_end_t"] <= t)]
-        n = int(done["lap"].max()) if len(done) else 0
-        cur = g[g["lap_start_t"] <= t].sort_values("lap")
-        cur = cur.iloc[-1] if len(cur) else g.sort_values("lap").iloc[0]
-        stops = int((g["pit_in"].fillna(False).astype(bool) & (g["pit_in_t"] <= t)).sum())
-        row = last.loc[code] if code in last.index else None
-        out = row is not None and bool(upto[upto["driver"] == code]["retired"].any())
+    for code, d in ix.drivers.items():
+        k = int(np.searchsorted(d.end_t, t, side="right"))
+        n = int(d.end_lap[k - 1]) if k else 0
+        j = max(int(np.searchsorted(d.start_t, t, side="right")) - 1, 0)
+        i = int(np.searchsorted(d.f_t, t, side="right")) - 1
         info[code] = {
             "n": n,
-            "cross": dict(zip(done["lap"], done["lap_end_t"], strict=False)),
-            "compound": cur["compound"], "tyre_age": cur["tyre_age"], "stops": stops,
-            "out": out,
-            "pit": bool(row["in_pit"]) if row is not None else False,
-            "down": int(row["laps_down"]) if row is not None else 0,
+            "cross": d.cross,
+            "compound": d.compound[j], "tyre_age": d.tyre_age[j],
+            "stops": int(np.searchsorted(d.pit_in_t, t, side="right")),
+            "out": d.retired_t <= t,
+            "pit": bool(d.f_in_pit[i]) if i >= 0 else False,
+            "down": int(d.f_down[i]) if i >= 0 else 0,
         }
+    if not info:
+        return []
+    grid = ix.grid
     order = sorted(
         info,
         key=lambda c: (-info[c]["n"], info[c]["cross"].get(info[c]["n"], 0.0), grid.get(c, 99)),
@@ -182,7 +243,7 @@ def _timeline(race: _Race) -> dict:
     ]
     wx = race.table("weather")
     weather = [
-        {"t": r.t, "air_c": r.air_c, "track_c": r.track_c, "rain": bool(r.rain)}
+        {"t": r.t, "air_c": r.air_c, "track_c": r.track_c, "rain": False if pd.isna(r.rain) else bool(r.rain)}
         for r in wx.itertuples()
     ]
     rc = race.table("race_control")
@@ -196,16 +257,18 @@ def create_app() -> FastAPI:
         CORSMiddleware, allow_origins=["http://localhost:5173"],
         allow_methods=["*"], allow_headers=["*"],
     )
-    cache: dict[RaceKey, _Race] = {}
+    cache: dict[RaceKey, tuple[float, _Race]] = {}
 
     def race_for(season: int, rnd: int) -> _Race:
         key = RaceKey(season, rnd)
-        if key not in cache:
-            d = store.race_dir(key)
-            if not (d / "meta.json").exists() or not (d / "frames.parquet").exists():
-                raise HTTPException(404, "unknown race")
-            cache[key] = _Race(key)
-        return cache[key]
+        d = store.race_dir(key)
+        if not (d / "meta.json").exists() or not (d / "frames.parquet").exists():
+            raise HTTPException(404, "unknown race")
+        mtime = (d / "frames.parquet").stat().st_mtime_ns
+        hit = cache.get(key)
+        if hit is None or hit[0] != mtime:
+            hit = cache[key] = (mtime, _Race(key))
+        return hit[1]
 
     @app.get("/api/races")
     def races():
@@ -221,7 +284,6 @@ def create_app() -> FastAPI:
         r = race_for(season, rnd)
         meta = dict(r.json("meta"))
         meta["layout"] = r.json("layout")
-        meta["total_laps"] = meta.get("total_laps")
         return clean(meta)
 
     @app.get("/api/races/{season}/{rnd}/circle/{lap}")
@@ -231,12 +293,16 @@ def create_app() -> FastAPI:
     @app.get("/api/races/{season}/{rnd}/frames")
     def frames(season: int, rnd: int, t0: float = Query(...), t1: float = Query(...)):
         r = race_for(season, rnd)
+        if not (math.isfinite(t0) and math.isfinite(t1)):
+            raise HTTPException(422, "t0 and t1 must be finite")
         if t1 < t0 or t1 - t0 > MAX_WINDOW_S:
             raise HTTPException(422, f"window must be 0..{MAX_WINDOW_S:g} s")
         return _frames(r, t0, t1)
 
     @app.get("/api/races/{season}/{rnd}/tower")
     def tower(season: int, rnd: int, t: float = Query(...)):
+        if not math.isfinite(t):
+            raise HTTPException(422, "t must be finite")
         return _tower(race_for(season, rnd), t)
 
     @app.get("/api/races/{season}/{rnd}/timeline")
