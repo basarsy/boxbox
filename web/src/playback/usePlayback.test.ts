@@ -41,6 +41,16 @@ describe("PlaybackClock", () => {
     expect(c.getState().playing).toBe(false);
   });
 
+  it("getT is stable across ticks and reads the live time", () => {
+    const c = new PlaybackClock(0, 1000);
+    const g = c.getT;
+    c.play();
+    vi.advanceTimersByTime(500);
+    expect(c.getT).toBe(g);
+    expect(g()).toBe(c.getState().t);
+    expect(g()).toBeGreaterThan(0.3);
+  });
+
   it("stops at t1", () => {
     const c = new PlaybackClock(0, 2);
     c.setSpeed(16);

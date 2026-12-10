@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evictWindows, retryDelayMs, windowIndex, windowRange, windowsToLoad } from "./windows";
+import { OVERLAP_S, WINDOW_S, evictWindows, retryDelayMs, windowIndex, windowRange, windowsToLoad } from "./windows";
 
 describe("windows", () => {
   it("indexes absolute windows of 120 s", () => {
@@ -7,6 +7,14 @@ describe("windows", () => {
     expect(windowIndex(119.9)).toBe(0);
     expect(windowIndex(120)).toBe(1);
     expect(windowIndex(305)).toBe(2);
+  });
+
+  it("fetch range stays within the API cap (MAX_WINDOW_S = 125 in app.py)", () => {
+    for (const k of [0, 1, 7]) {
+      const [a, b] = windowRange(k);
+      expect(b - a).toBe(WINDOW_S + OVERLAP_S);
+      expect(b - a).toBeLessThanOrEqual(125);
+    }
   });
 
   it("fetch range overlaps the previous window by 1 s", () => {

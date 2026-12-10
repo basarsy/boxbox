@@ -50,8 +50,8 @@ def test_circle_angles_in_range_and_pit_present(client):
 
 
 def test_frames_window_cap(client):
-    assert client.get(f"{BASE}/frames", params={"t0": 100, "t1": 221}).status_code == 422
-    assert client.get(f"{BASE}/frames", params={"t0": 100, "t1": 220}).status_code == 200
+    assert client.get(f"{BASE}/frames", params={"t0": 100, "t1": 226}).status_code == 422
+    assert client.get(f"{BASE}/frames", params={"t0": 100, "t1": 225}).status_code == 200
 
 
 def test_frames_shape(client):

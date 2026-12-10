@@ -66,6 +66,8 @@ export class PlaybackClock {
   }
 
   getState = (): PlaybackState => this.state;
+  /** Stable accessor for the current time (safe in effect dependency lists). */
+  getT = (): number => this.state.t;
 
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -116,7 +118,7 @@ export function usePlayback({ t0, t1 }: { t0: number; t1: number }) {
   const clock = useMemo(() => new PlaybackClock(t0, t1), [t0, t1]);
   useEffect(() => () => clock.pause(), [clock]);
   const state = useSyncExternalStore(clock.subscribe, clock.getState);
-  return { ...state, getT: () => clock.getState().t, play: clock.play, pause: clock.pause, seek: clock.seek, setSpeed: clock.setSpeed };
+  return { ...state, getT: clock.getT, play: clock.play, pause: clock.pause, seek: clock.seek, setSpeed: clock.setSpeed };
 }
 
 /** Discrete state (lap, pit, laps down) from the latest sample at or before t. */

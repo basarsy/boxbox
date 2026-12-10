@@ -13,7 +13,7 @@ from boxbox.data.store import RaceKey
 from boxbox.features.circle import TWO_PI, ReferenceLap, angle_at
 from boxbox.features.track_layout import layout_from_dict
 
-MAX_WINDOW_S = 120.0
+MAX_WINDOW_S = 125.0  # viewer asks for 120 s windows plus 1 s overlap (web/src/playback/windows.ts)
 FRAME_COLS = ["angle", "lap", "x", "y", "in_pit", "laps_down", "retired", "stale"]
 
 

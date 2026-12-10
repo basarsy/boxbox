@@ -27,6 +27,8 @@ function Viewer({ season, round, data }: { season: number; round: number; data: 
   const [chunks, setChunks] = useState<Map<number, FramesChunk>>(() => new Map());
   const requested = useRef(new Set<number>());
   const wanted = useRef(0);
+  const tokens = useRef(new Map<number, number>());
+  const nextToken = useRef(0);
   const [frameError, setFrameError] = useState<string | null>(null);
   const [tower, setTower] = useState<TowerRow[]>([]);
   const [circles, setCircles] = useState<Map<number, CircleInfo>>(new Map());
@@ -54,26 +56,28 @@ function Viewer({ season, round, data }: { season: number; round: number; data: 
   useEffect(() => {
     wanted.current = win;
     requested.current = evictWindows(requested.current, win);
-    const load = (k: number, attempt: number) => {
+    // a load is abandoned once its window is no longer near; only its own token may clear `requested`
+    const release = (k: number, token: number) => {
+      if (tokens.current.get(k) === token) {
+        tokens.current.delete(k);
+        requested.current.delete(k);
+      }
+    };
+    const load = (k: number, token: number, attempt: number) => {
+      if (!mounted.current || !near(k, wanted.current)) return release(k, token);
       const [a, b] = windowRange(k);
       fetchFrames(season, round, a, b)
         .then((c) => {
-          if (!mounted.current || !near(k, wanted.current)) {
-            requested.current.delete(k);
-            return;
-          }
+          if (!mounted.current || !near(k, wanted.current)) return release(k, token);
           setFrameError(null);
           setChunks((m) => evictWindows(new Map(m).set(k, c), wanted.current));
         })
         .catch((e: Error) => {
-          if (!mounted.current || !near(k, wanted.current)) {
-            requested.current.delete(k);
-            return;
-          }
+          if (!mounted.current || !near(k, wanted.current)) return release(k, token);
           setFrameError(`frames ${k}: ${e.message} (retrying)`);
           const id = setTimeout(() => {
             timers.current.delete(id);
-            load(k, attempt + 1);
+            load(k, token, attempt + 1);
           }, retryDelayMs(attempt));
           timers.current.add(id);
         });
@@ -81,7 +85,9 @@ function Viewer({ season, round, data }: { season: number; round: number; data: 
     for (const k of windowsToLoad(getT(), t0, t1)) {
       if (requested.current.has(k)) continue;
       requested.current.add(k);
-      load(k, 0);
+      const token = ++nextToken.current;
+      tokens.current.set(k, token);
+      load(k, token, 0);
     }
   }, [win, season, round, t0, t1, getT]);
 
