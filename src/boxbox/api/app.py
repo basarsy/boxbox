@@ -284,6 +284,9 @@ def create_app() -> FastAPI:
         r = race_for(season, rnd)
         meta = dict(r.json("meta"))
         meta["layout"] = r.json("layout")
+        ft = r.index().frame_t
+        meta["frames_t0"] = float(ft[0])
+        meta["frames_t1"] = float(ft[-1])
         return clean(meta)
 
     @app.get("/api/races/{season}/{rnd}/circle/{lap}")

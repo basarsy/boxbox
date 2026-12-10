@@ -212,3 +212,12 @@ def test_tower_fast_on_large_race(tmp_path, monkeypatch):
     dt = time.perf_counter() - t0
     assert r.status_code == 200 and len(r.json()) == 20
     assert dt < 0.05, dt
+
+
+def test_race_detail_frame_bounds(client):
+    j = client.get(BASE).json()
+    ts = client.get(f"{BASE}/frames", params={"t0": 0, "t1": 120}).json()["t"]
+    assert j["frames_t0"] == ts[0]
+    assert j["frames_t0"] <= j["frames_t1"]
+    last = client.get(f"{BASE}/frames", params={"t0": j["frames_t1"] - 1, "t1": j["frames_t1"]}).json()["t"]
+    assert last[-1] == j["frames_t1"]

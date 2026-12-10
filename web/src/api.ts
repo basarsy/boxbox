@@ -22,6 +22,8 @@ export interface Layout {
 export interface RaceMeta {
   name: string;
   total_laps: number;
+  frames_t0: number;
+  frames_t1: number;
   drivers: DriverInfo[];
   layout: Layout;
   [key: string]: unknown;

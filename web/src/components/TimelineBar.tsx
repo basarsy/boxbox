@@ -49,14 +49,15 @@ export function TimelineBar({ timeline, t0, t1, t, onSeek }: Props) {
       ))}
       <div className="weather">
         {timeline.weather.map((w, i) => {
-          const end = timeline.weather[i + 1]?.t ?? t1;
+          const start = Math.max(w.t, t0);
+          const end = Math.min(timeline.weather[i + 1]?.t ?? t1, t1);
           return (
             <div
               key={i}
               title={`air ${w.air_c ?? "?"} C, track ${w.track_c ?? "?"} C`}
               style={{
-                left: pct(w.t),
-                width: `${(((end - w.t) / span) * 100).toFixed(3)}%`,
+                left: pct(start),
+                width: `${((Math.max(end - start, 0) / span) * 100).toFixed(3)}%`,
                 background: w.rain ? "#1e6fdc" : "#3a3f4b",
               }}
             />
