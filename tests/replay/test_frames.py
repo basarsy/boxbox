@@ -39,7 +39,8 @@ def test_columns_and_grid(race):
     ]
     aaa = _car(f, "AAA")
     assert aaa["t"].iloc[0] == pytest.approx(100.0)
-    assert aaa["t"].iloc[-1] == pytest.approx(laps[laps.driver == "AAA"]["lap_end_t"].max())
+    # the grid runs on until the last classified car (BBB, a lap down) crosses the line
+    assert aaa["t"].iloc[-1] == pytest.approx(laps[laps.driver == "BBB"]["lap_end_t"].max())
     assert np.allclose(np.diff(aaa["t"]), 0.25)
     assert aaa["x"].abs().max() < 200  # metres, not decimetres
 
@@ -161,3 +162,45 @@ def test_in_pit_window_is_bounded_without_a_following_out_lap(tmp_path, monkeypa
     laps = laps.drop(columns="pit_exit_t")
     a = _car(build_frames(tel, laps, res, refs), "AAA")
     assert not a[a["t"] > 160 + 41]["in_pit"].any()
+
+
+def _synthetic_inputs(tmp_path, monkeypatch):
+    from boxbox.data import store
+
+    monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
+    key = make_synthetic_race(tmp_path)
+    laps = flag_laps(store.read_table(key, "laps"))
+    tel = store.read_table(key, "telemetry")
+    res = store.read_table(key, "results")
+    refs = reference_laps_by_lap(laps, tel, store.read_table(key, "quali_ref"))
+    return tel, laps, res, refs
+
+
+def test_single_sample_lap_does_not_poison_the_car(tmp_path, monkeypatch):
+    tel, laps, res, refs = _synthetic_inputs(tmp_path, monkeypatch)
+    # AAA keeps one sample, at the line, on lap 3: that lap has no measurable length
+    drop = (tel["driver"] == "AAA") & (tel["lap"] == 3)
+    first = tel[drop].index[0]
+    tel = tel.drop(tel[drop].index.drop(first))
+    tel.loc[first, "dist_m"] = 0.0
+    a = _car(build_frames(tel, laps, res, refs), "AAA")
+    assert np.isfinite(a[["angle", "dist_m", "x", "y"]].to_numpy()).all()
+    prog = (a["lap"] - 1) + a["angle"] / (2 * np.pi)
+    assert (np.diff(prog.to_numpy()) >= -1e-9).all()
+    late = a[a["t"] > 400]
+    assert late["lap"].iloc[-1] == 6 and late["angle"].nunique() > 10
+
+
+def test_grid_runs_on_until_the_cars_behind_cross_the_line(tmp_path, monkeypatch):
+    tel, laps, res, refs = _synthetic_inputs(tmp_path, monkeypatch)
+    win_end = laps[laps.driver == "AAA"]["lap_end_t"].max()
+    bbb_end = laps[laps.driver == "BBB"]["lap_end_t"].max()
+    # P2 finishes 10 s after the winner
+    laps.loc[(laps.driver == "BBB") & (laps.lap == 5), "lap_end_t"] = win_end + 10.0
+    f = build_frames(tel, laps, res, refs)
+    assert f["t"].max() == pytest.approx(win_end + 10.0, abs=0.25)
+    # never beyond the cap, however late a straggler is
+    laps.loc[(laps.driver == "BBB") & (laps.lap == 5), "lap_end_t"] = win_end + 500.0
+    f = build_frames(tel, laps, res, refs)
+    assert f["t"].max() <= win_end + 120.0 + 1e-9
+    assert bbb_end > win_end

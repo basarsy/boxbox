@@ -6,6 +6,7 @@ import pandas as pd
 from boxbox.features.circle import TWO_PI, ReferenceLap, angle_at
 
 PIT_CAP_S = 40.0  # last-resort bound on a stop with neither an exit stamp nor an out-lap
+GRID_TAIL_S = 120.0  # most the grid runs past the winner's finish, for the cars behind
 XY_TO_M = 0.1  # OpenF1 x/y are decimetres
 
 
@@ -17,13 +18,19 @@ def _is_classified(status) -> bool:
 def _grid(laps: pd.DataFrame, results: pd.DataFrame, hz: float) -> np.ndarray:
     start = float(laps.loc[laps["lap"] == 1, "lap_start_t"].min())
     winner = results.loc[results["position"] == 1, "driver"]
-    end = float("nan")
+    win_end = float("nan")
     if len(winner):
         w = laps[laps["driver"] == winner.iloc[0]]["lap_end_t"].dropna()
         if len(w):
-            end = float(w.max())
-    if np.isnan(end):
+            win_end = float(w.max())
+    if np.isnan(win_end):
         end = float(laps["lap_end_t"].max())
+    else:
+        # run on until the last classified car has crossed the line, but not indefinitely
+        running = results.loc[results["status"].map(_is_classified), "driver"]
+        ends = laps[laps["driver"].isin(running)]["lap_end_t"].dropna()
+        end = min(float(ends.max()), win_end + GRID_TAIL_S) if len(ends) else win_end
+        end = max(end, win_end)
     n = int(np.floor((end - start) * hz + 1e-9)) + 1
     return start + np.arange(n) / hz
 
@@ -60,7 +67,7 @@ def _lerp(v: np.ndarray, lo: np.ndarray, hi: np.ndarray, w: np.ndarray) -> np.nd
     return v[lo] * (1 - w) + v[hi] * w
 
 
-def _lap_distances(tel: pd.DataFrame, laps_d: pd.DataFrame) -> np.ndarray:
+def _lap_distances(tel: pd.DataFrame, laps_d: pd.DataFrame, default: float = 1.0) -> np.ndarray:
     """Per-sample length D_k of the sample's own lap.
 
     Telemetry stops one sample short of the line and the next lap starts one sample past
@@ -79,6 +86,9 @@ def _lap_distances(tel: pd.DataFrame, laps_d: pd.DataFrame) -> np.ndarray:
     ok = d[d.index.isin(done)]
     fallback = float(ok.median()) if len(ok) else float(d.max())
     d = d.where(d.index.isin(done), np.maximum(d, fallback))
+    # a lap with one sample (or none usable) has no measurable length: never divide by it
+    good = d[np.isfinite(d) & (d > 0)]
+    d = d.where(np.isfinite(d) & (d > 0), float(good.median()) if len(good) else default)
     return d.reindex(tel["lap"]).to_numpy(float)
 
 
@@ -122,6 +132,9 @@ def build_frames(
     """
     grid = _grid(laps_flagged, results, hz)
     status = dict(zip(results["driver"], results["status"], strict=False))
+    default_d = float(telemetry.groupby(["driver", "lap"])["dist_m"].max().median())
+    if not default_d > 0:
+        default_d = 1.0
 
     parts, progress = [], []
     for code, tel in telemetry.groupby("driver", sort=True):
@@ -131,7 +144,7 @@ def build_frames(
         tel = tel.iloc[uniq]
         n = len(ts)
         laps_d = laps_flagged[laps_flagged["driver"] == code]
-        d_k = _lap_distances(tel, laps_d)
+        d_k = _lap_distances(tel, laps_d, default_d)
         cum = np.maximum.accumulate(
             (tel["lap"].to_numpy(float) - 1)
             + np.clip(tel["dist_m"].to_numpy(float) / d_k, 0.0, 1.0)
@@ -180,6 +193,12 @@ def build_frames(
                 keep[past[0] + 1 :] = False
 
         prog = (lap - 1) + angle / TWO_PI
+        done = laps_d.dropna(subset=["lap_end_t"])
+        if classified and len(done):
+            # a car that has taken the flag has covered its full laps, even though its
+            # last telemetry sample sits just short of the line
+            fin = grid >= float(done["lap_end_t"].max())
+            prog[fin] = np.maximum(prog[fin], float(done["lap"].max()))
         prog[~keep | retired] = np.nan
         progress.append(prog)
         parts.append(pd.DataFrame({
