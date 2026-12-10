@@ -1,7 +1,10 @@
 .venv/
 __pycache__/
 .ipynb_checkpoints/
-data/
+/data/
 target/
 node_modules/
 web/dist/
+*.pyd
+*.so
+*.pdb

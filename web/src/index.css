@@ -1,0 +1,25 @@
+body {
+  margin: 0;
+  background: #15151e;
+  color: #eee;
+  font-family: system-ui, "Segoe UI", sans-serif;
+}
+
+.app { padding: 12px; }
+.app header { margin-bottom: 8px; }
+.error { color: #ff6b6b; margin-left: 12px; }
+.viewer { display: flex; gap: 16px; align-items: flex-start; }
+.controls { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
+.controls button { background: #2a2a38; color: #eee; border: 1px solid #444; padding: 4px 10px; cursor: pointer; }
+.controls button.active { background: #444466; }
+.side { display: flex; flex-direction: column; gap: 8px; }
+.tower { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tower td { padding: 2px 8px; }
+.tower tr { cursor: pointer; }
+.tower tr.selected { background: #333355; }
+.tower tr.out { color: #777; }
+.timeline { position: relative; width: 640px; height: 40px; cursor: pointer; touch-action: none; user-select: none; }
+.timeline .band { position: absolute; top: 0; height: 22px; }
+.timeline .weather { position: absolute; top: 26px; left: 0; right: 0; height: 8px; }
+.timeline .weather div { position: absolute; top: 0; height: 8px; }
+.timeline .handle { position: absolute; top: -2px; width: 2px; height: 38px; background: #fff; }

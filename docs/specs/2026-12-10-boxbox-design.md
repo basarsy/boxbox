@@ -38,7 +38,7 @@ been shown to reproduce real races closely enough to trust.
 ## 2. Goals, non-goals, anti-goals
 
 **Goals**
-- Replay any past race (2022 onward) lap by lap: track map with car
+- Replay any past race (2023 onward) lap by lap: track map with car
   positions, gaps, tyres, track status and weather, plus the engine's
   recommendation and the reasoning behind it.
 - Learned models, designed and trained by the owner, for lap time and
@@ -89,8 +89,13 @@ been shown to reproduce real races closely enough to trust.
   code. No scikit-learn /
   LightGBM / XGBoost models, no ready-made RL libraries
   (stable-baselines etc.). NumPy/pandas/Polars for data handling are fine.
-- **Data (decided):** FastF1 for historical timing, telemetry, positions,
-  weather, track status and race control messages. No custom scraping.
+- **Data (decided, revised 2026-12-10):** **OpenF1** (api.openf1.org, free,
+  no account) for timing, laps, stints, pit stops, car telemetry, x/y
+  positions, weather and race control messages. **MultiViewer's circuit
+  API** (api.multiviewer.app) for corner positions. FastF1 was the
+  original choice, but since v3.10 it requires a paid F1TV subscription,
+  which would stop anyone else reproducing results from the public repo.
+  No HTML scraping: these are public JSON APIs.
 - **Overall approach (decided):** A + C, then B (see §4).
 - **Language (decided):** Python 3.12 for data, models, search, backtest,
   RL and the API. **The race simulator is written in Rust**, exposed to
@@ -121,7 +126,8 @@ simulator, B last, judged by head-to-head against A.
 ## 5. Data
 
 ### 5.1 Scope
-- Seasons **2022–2026** (the 2022 ground-effect regulations onward).
+- Seasons **2023–2026**. OpenF1 starts in 2023, so 2022 isn't available;
+  the `2022_2025` era label names the regulation set, not data coverage.
 - **Regulation eras:** 2026 brought a new car and power-unit rulebook
   (active aero, manual overtake mode replacing DRS, a different
   energy split). Pace, overtaking and degradation behaviour differ
@@ -133,7 +139,8 @@ simulator, B last, judged by head-to-head against A.
   priors (e.g. long-run pace from FP2) at the builder's discretion.
 
 ### 5.2 Ingestion
-- FastF1 → cleaned tables in a local Parquet store, cached so a race is
+- OpenF1 → cleaned tables in a local Parquet store. Raw API responses are
+  cached on disk and requests are rate-limited, so a race is
   downloaded once. *(My call: Parquet + DuckDB for querying; no database
   server needed.)*
 - Core tables: `laps` (driver, lap, time, sectors, compound, tyre age,
@@ -345,7 +352,7 @@ boxbox/
   pyproject.toml           # maturin-built mixed Python/Rust project
   crates/boxbox-sim/       # Rust simulator core + PyO3 bindings
   src/boxbox/
-    data/        # FastF1 ingest, cleaning, Parquet store, track layout
+    data/        # OpenF1 ingest, cleaning, Parquet store, track layout
     features/    # mini-sectors, strength profiles, lap flags
     autograd/    # phase 0 learning engine (standalone)
     models/      # laptime, pitloss, overtake, safetycar, rivalpit, weather
@@ -370,7 +377,7 @@ models are good.
 Each phase ends with something demonstrable.
 
 0. **Autograd engine.** Gradient checks pass; trains a toy MLP.
-1. **Data + replay viewer.** Any 2022–2026 race replays in the browser
+1. **Data + replay viewer.** Any 2023–2026 race replays in the browser
    on the time-based circle (plus inset map), with timing tower, tyres,
    status and weather. No AI yet.
 2. **Models.** Each model beats its baseline on held-out races; strength
