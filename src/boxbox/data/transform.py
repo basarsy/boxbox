@@ -88,6 +88,16 @@ LAP_COLS = ["driver", "lap", "lap_time_s", "s1_s", "s2_s", "s3_s", "compound", "
             "lap_start_t", "lap_end_t", "era"]
 
 
+def _pit_in_t(pit: dict, t0) -> float:
+    """OpenF1 stamps a pit record with the moment the car leaves the pit lane; the
+    entry is that minus the time spent in the lane (checked against GPS: entry within
+    0.5 s, exit stamp ~3 s before the car rejoins the racing line)."""
+    lane = pit.get("lane_duration")
+    if lane is None:
+        lane = pit.get("pit_duration")
+    return to_t(pit["date"], t0) - float(lane or 0.0)
+
+
 def laps_frame(laps: list[dict], stints: list[dict], pits: list[dict], positions: list[dict],
                track_status: pd.DataFrame, driver_codes: dict[int, str], t0: datetime,
                season: int) -> pd.DataFrame:
@@ -154,9 +164,8 @@ def laps_frame(laps: list[dict], stints: list[dict], pits: list[dict], positions
                 "stint": int(st["stint_number"]) if st else 0,
                 "pit_in": pit is not None,
                 "pit_out": pit_out,
-                "pit_in_t": to_t(pit["date"], t0) if pit else np.nan,
-                "pit_out_t": (to_t(prev["date"], t0) + float(prev.get("pit_duration") or 0.0))
-                if (prev and pit_out) else np.nan,
+                "pit_in_t": _pit_in_t(pit, t0) if pit else np.nan,
+                "pit_out_t": to_t(prev["date"], t0) if (prev and pit_out) else np.nan,
                 "track_status": _status_during(track_status, start, end),
                 "position": pos,
                 "lap_start_t": start,

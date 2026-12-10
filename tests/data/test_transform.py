@@ -76,7 +76,7 @@ def test_laps_frame_pits_stints_status():
         {"driver_number": 1, "stint_number": 2, "lap_start": 3, "lap_end": 4, "compound": "HARD", "tyre_age_at_start": 0},
         {"driver_number": 2, "stint_number": 1, "lap_start": 1, "lap_end": 4, "compound": "MEDIUM", "tyre_age_at_start": 0},
     ]
-    pits = [{"driver_number": 1, "lap_number": 2, "date": iso(190), "pit_duration": 22.0}]
+    pits = [{"driver_number": 1, "lap_number": 2, "date": iso(212), "lane_duration": 22.0, "pit_duration": 22.0}]
     positions = [
         {"driver_number": 1, "date": iso(-500), "position": 3},
         {"driver_number": 1, "date": iso(150), "position": 1},
@@ -227,3 +227,17 @@ def test_corners_projected_onto_reference_path():
     assert list(df.columns) == ["number", "letter", "dist_m"]
     assert df["number"].tolist() == [1, 2, 3, 4] and df["letter"].tolist() == ["", "A", "", ""]
     assert np.allclose(df["dist_m"], [0.75 * L, 0, 0.25 * L, 0.5 * L], atol=L * 0.01)
+
+
+def test_pit_record_date_is_the_exit_and_entry_is_date_minus_lane_duration():
+    # OpenF1 stamps the pit record at the exit; the lap-1 in-lap ends at 100 inside the lane
+    l1 = _laps(1, [0, 100, 200], [100.0, 100.0, 100.0])
+    l1[1]["is_pit_out_lap"] = True
+    pits = [{"driver_number": 1, "lap_number": 1, "date": iso(130), "lane_duration": 28.0,
+             "pit_duration": 99.0}]
+    df = laps_frame(l1, [], pits, [], track_status_frame([], T0), {1: "VER"}, T0, 2024)
+    assert df["pit_in_t"][0] == 102.0 and df["pit_out_t"][1] == 130.0
+    # older records carry only pit_duration
+    pits[0].pop("lane_duration")
+    df = laps_frame(l1, [], pits, [], track_status_frame([], T0), {1: "VER"}, T0, 2024)
+    assert df["pit_in_t"][0] == 31.0
