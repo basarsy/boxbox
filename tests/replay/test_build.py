@@ -18,7 +18,7 @@ def test_build_race_writes_artifacts(tmp_path, monkeypatch):
     assert list(refs.columns) == ["lap", "dist_m", "t_s", "total_s"]
     assert sorted(refs["lap"].unique()) == [1, 2, 3, 4, 5, 6]
     layout = json.loads((d / "layout.json").read_text())
-    assert abs(layout["lap_length_m"] - 1000.0) < 5
+    assert abs(layout["lap_length_m"] - 1000.0) < 35  # fixture laps are 970-1030 m
     frames = pd.read_parquet(d / "frames.parquet")
     assert {"t", "driver", "angle", "x", "y", "laps_down", "stale"} <= set(frames.columns)
     assert "is_clean" in pd.read_parquet(d / "laps_flagged.parquet").columns

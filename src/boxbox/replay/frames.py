@@ -36,7 +36,7 @@ def _pit_mask(laps_d: pd.DataFrame, grid: np.ndarray) -> np.ndarray:
             continue
         end = outs.get(row.lap + 1, np.nan)
         end = np.inf if pd.isna(end) else float(end)
-        mask |= (grid >= row.pit_in_t) & (grid < end)
+        mask |= (grid >= row.pit_in_t) & (grid <= end)
     return mask
 
 
@@ -44,25 +44,38 @@ def _lerp(v: np.ndarray, lo: np.ndarray, hi: np.ndarray, w: np.ndarray) -> np.nd
     return v[lo] * (1 - w) + v[hi] * w
 
 
-def _lap_length(telemetry: pd.DataFrame) -> float:
-    """Median over laps of the largest ``dist_m`` (telemetry stops just short of the line)."""
-    g = telemetry.groupby(["driver", "lap"])["dist_m"]
-    full = g.max()[g.size() >= 10]
-    return float(np.median(full if len(full) else g.max()))
+def _lap_distances(tel: pd.DataFrame, laps_d: pd.DataFrame) -> np.ndarray:
+    """Per-sample length D_k of the sample's own lap.
+
+    Telemetry stops one sample short of the line and the next lap starts one sample past
+    it, so D_k = (last dist) + (median per-sample step) - (first dist of the next lap).
+    Laps that were never completed (no lap_end_t) are cut short, so they use the median
+    D of the car's completed laps instead.
+    """
+    g = tel.groupby("lap")["dist_m"]
+    last, first = g.max(), g.min()
+    step = tel["dist_m"].groupby(tel["lap"]).diff().groupby(tel["lap"]).median().fillna(0.0)
+    nxt = first.reindex(last.index + 1).to_numpy()
+    d = last + step.reindex(last.index)
+    d = d - pd.Series(np.nan_to_num(nxt, nan=0.0), index=last.index)
+    d = np.maximum(d, last)
+    done = set(laps_d.loc[laps_d["lap_end_t"].notna(), "lap"])
+    ok = d[d.index.isin(done)]
+    fallback = float(ok.median()) if len(ok) else float(d.max())
+    d = d.where(d.index.isin(done), np.maximum(d, fallback))
+    return d.reindex(tel["lap"]).to_numpy(float)
 
 
-def _angles(
-    lap: np.ndarray, dist: np.ndarray, refs: dict[int, ReferenceLap], length: float
-) -> np.ndarray:
-    """Angle of each row against its lap's reference; ``dist`` is rescaled so that the
-    lap length maps exactly onto the reference's own length (full turn)."""
+def _angles(lap: np.ndarray, frac: np.ndarray, refs: dict[int, ReferenceLap]) -> np.ndarray:
+    """Angle of each row against its lap's reference; ``frac`` is the fraction of the
+    row's own lap covered, so a whole lap always maps onto a full turn."""
     lo, hi = min(refs), max(refs)
     key = np.clip(lap, lo, hi)
-    out = np.empty(len(dist))
+    out = np.empty(len(frac))
     for k in np.unique(key):
         m = key == k
         ref = refs[int(k)]
-        out[m] = angle_at(ref, dist[m] * (ref.dist_m[-1] / length))
+        out[m] = angle_at(ref, frac[m] * ref.dist_m[-1])
     return out
 
 
@@ -78,24 +91,28 @@ def build_frames(
 
     Positions are linearly interpolated between telemetry samples at most ``hold_s``
     apart; across a longer gap the car holds its last position and is ``stale``.
-    ``lap`` is derived from cumulative distance, so it changes in the same frame as the
-    angle wraps. A car that stops reporting and is not classified-running is emitted
-    once with ``retired=True`` and then dropped. The final frame of a car that completes
-    the last lap lies on the line and reads ``lap = total_laps + 1``, angle 0.
+    Progress is measured per lap: ``(lap - 1) + dist_m / D_k`` where D_k is that lap's own
+    distance, so laps of differing measured length neither freeze nor jump at the line.
+    ``lap`` is derived from this progress, so it changes in the same frame as the angle
+    wraps. A car that stops reporting and is not classified-running is emitted once with
+    ``retired=True`` and then dropped. Where two telemetry rows share a ``t`` (lap
+    boundaries), the first in stable ``t`` order is kept.
     """
     grid = _grid(laps_flagged, results, hz)
-    length = _lap_length(telemetry)
     status = dict(zip(results["driver"], results["status"], strict=False))
 
     parts, progress = [], []
     for code, tel in telemetry.groupby("driver", sort=True):
-        tel = tel.sort_values("t")
+        tel = tel.sort_values("t", kind="stable")
         ts = tel["t"].to_numpy(float)
         ts, uniq = np.unique(ts, return_index=True)
         tel = tel.iloc[uniq]
         n = len(ts)
+        laps_d = laps_flagged[laps_flagged["driver"] == code]
+        d_k = _lap_distances(tel, laps_d)
         cum = np.maximum.accumulate(
-            (tel["lap"].to_numpy(float) - 1) * length + tel["dist_m"].to_numpy(float)
+            (tel["lap"].to_numpy(float) - 1)
+            + np.clip(tel["dist_m"].to_numpy(float) / d_k, 0.0, 1.0)
         )
         hi = np.searchsorted(ts, grid, side="left")
         exact = (hi < n) & (ts[np.minimum(hi, n - 1)] == grid)
@@ -124,9 +141,10 @@ def build_frames(
         w[live] = (grid[live] - ts[lo_i[live]]) / (ts[hi_i[live]] - ts[lo_i[live]])
 
         c = _lerp(cum, lo_i, hi_i, w)
-        lap = (np.floor(c / length + 1e-12).astype(int) + 1).clip(min=1)
-        dist = np.clip(c - (lap - 1) * length, 0.0, None)
-        angle = _angles(lap, dist, refs, length)
+        lap = (np.floor(c + 1e-9).astype(int) + 1).clip(min=1)
+        frac = np.clip(c - (lap - 1), 0.0, 1.0)
+        dist = frac * _lerp(d_k, lo_i, hi_i, w)
+        angle = _angles(lap, frac, refs)
         x = _lerp(tel["x"].to_numpy(float), lo_i, hi_i, w) * XY_TO_M
         y = _lerp(tel["y"].to_numpy(float), lo_i, hi_i, w) * XY_TO_M
 
@@ -142,7 +160,6 @@ def build_frames(
         prog = (lap - 1) + angle / TWO_PI
         prog[~keep | retired] = np.nan
         progress.append(prog)
-        laps_d = laps_flagged[laps_flagged["driver"] == code]
         parts.append(pd.DataFrame({
             "t": grid, "driver": code, "lap": lap, "dist_m": dist, "angle": angle,
             "x": x, "y": y, "in_pit": _pit_mask(laps_d, grid) & ~retired,

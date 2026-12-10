@@ -102,7 +102,19 @@ def test_lapped_car_flag(race):
 def test_in_pit_window(race):
     f, _, _ = race
     b = _car(f, "BBB")
-    expect = (b["t"] >= syn.PIT_IN_T) & (b["t"] < syn.PIT_OUT_T)
+    expect = (b["t"] >= syn.PIT_IN_T) & (b["t"] <= syn.PIT_OUT_T)
     assert (b["in_pit"] == expect).all()
     assert b["in_pit"].sum() > 0
     assert not _car(f, "AAA")["in_pit"].any()
+
+
+def test_uneven_lap_distances_do_not_freeze_or_jump_at_the_line(race):
+    f, _, _ = race
+    a = _car(f, "AAA").reset_index(drop=True)
+    step = 2 * np.pi * 0.25 / 60.0
+    live = ~(a["stale"] | a["stale"].shift(1, fill_value=True))
+    d = np.mod(a["angle"].diff(), 2 * np.pi)[live]
+    # no frozen frame (step 0) and no jump at the line; the reference lap (taken from a
+    # car whose first sample sits a few metres past the line) may shorten one step
+    assert ((d > 0.25 * step) & (d < 1.75 * step)).all(), d[(d <= 0.25 * step) | (d >= 1.75 * step)]
+    assert (a["lap"].diff().dropna() >= 0).all()

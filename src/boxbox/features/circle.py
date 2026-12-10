@@ -45,7 +45,11 @@ def _lap_shape(telemetry: pd.DataFrame, driver, lap, total_s: float) -> Referenc
 
 
 def reference_lap(
-    laps_flagged: pd.DataFrame, telemetry: pd.DataFrame, upto_lap: int, fallback: ReferenceLap
+    laps_flagged: pd.DataFrame,
+    telemetry: pd.DataFrame,
+    upto_lap: int,
+    fallback: ReferenceLap,
+    counts: pd.Series | None = None,
 ) -> ReferenceLap:
     """Reference from clean laps with ``lap < upto_lap`` only; else ``fallback``."""
     c = laps_flagged[laps_flagged["is_clean"] & (laps_flagged["lap"] < upto_lap)]
@@ -53,7 +57,8 @@ def reference_lap(
         return fallback
     total = float(c["lap_time_s"].median())
     order = (c["lap_time_s"] - total).abs().argsort(kind="stable")
-    counts = telemetry.groupby(["driver", "lap"]).size()
+    if counts is None:
+        counts = telemetry.groupby(["driver", "lap"]).size()
     for i in order:
         row = c.iloc[i]
         if counts.get((row["driver"], row["lap"]), 0) >= 2:
@@ -82,7 +87,10 @@ def reference_laps_by_lap(
         first = clean.iloc[0]
         fb = _lap_shape(telemetry, first["driver"], first["lap"], float(first["lap_time_s"]))
     total_laps = int(laps_flagged["lap"].max())
-    return {k: reference_lap(laps_flagged, telemetry, k, fb) for k in range(1, total_laps + 1)}
+    counts = telemetry.groupby(["driver", "lap"]).size()
+    return {
+        k: reference_lap(laps_flagged, telemetry, k, fb, counts) for k in range(1, total_laps + 1)
+    }
 
 
 def angle_at(ref: ReferenceLap, dist_m: np.ndarray) -> np.ndarray:

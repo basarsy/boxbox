@@ -40,6 +40,8 @@ TEAM = {
     "BBB": (2, "Beta", "445566"),
     "CCC": (3, "Gamma", "778899"),
 }
+# per-lap telemetry distance (m), (driver, lap) -> D; default LENGTH. Real laps differ.
+LAP_DIST = {("AAA", 2): 1030.0, ("AAA", 4): 970.0, ("BBB", 2): 1030.0}
 STATUS = {"AAA": "Finished", "BBB": "+1 Lap", "CCC": "Retired"}
 
 
@@ -66,10 +68,12 @@ def _car(code: str):
     tau = _driving(ts)
     k = np.minimum(np.searchsorted(bounds, tau, side="right") - 1, len(lts) - 1)
     lap_dur = np.diff(bounds)[k]
-    dist = LENGTH * (tau - bounds[k]) / lap_dur
+    d_lap = np.array([LAP_DIST.get((code, i + 1), LENGTH) for i in range(len(lts))])[k]
+    frac = (tau - bounds[k]) / lap_dur
+    dist = d_lap * frac
     r = LENGTH / (2 * np.pi)
-    ang = 2 * np.pi * dist / LENGTH
-    speed = LENGTH / lap_dur * 3.6
+    ang = 2 * np.pi * frac
+    speed = d_lap / lap_dur * 3.6
     tel = pd.DataFrame({
         "driver": code,
         "lap": (k + 1).astype(int),
