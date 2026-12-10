@@ -140,6 +140,8 @@ def test_tower_empty_laps_returns_empty(tmp_path, monkeypatch):
 def test_cors_allows_viewer_origin(client):
     r = client.get("/api/races", headers={"Origin": "http://localhost:5173"})
     assert r.headers["access-control-allow-origin"] == "http://localhost:5173"
+    r = client.get("/api/races", headers={"Origin": "http://127.0.0.1:5173"})
+    assert r.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
 
 
 def test_frames_nan_window_is_422(client):

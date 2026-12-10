@@ -254,7 +254,7 @@ def _timeline(race: _Race) -> dict:
 def create_app() -> FastAPI:
     app = FastAPI(title="boxbox replay")
     app.add_middleware(
-        CORSMiddleware, allow_origins=["http://localhost:5173"],
+        CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_methods=["*"], allow_headers=["*"],
     )
     cache: dict[RaceKey, tuple[float, _Race]] = {}

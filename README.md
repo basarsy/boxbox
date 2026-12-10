@@ -32,4 +32,35 @@ npm --prefix web install
 npm --prefix web run dev
 ```
 
-The viewer expects the API at http://127.0.0.1:8000.
+The viewer expects the API at http://127.0.0.1:8000 and is served from
+http://localhost:5173 or http://127.0.0.1:5173.
+
+Playback bounds: `t0` is the first frame time of the `[0, 120]` s frames window, `t1` the end of
+the last track-status span from `/timeline`.
+
+### Manual check with the synthetic race
+
+```bash
+# 1. build a synthetic store
+uv run python -c "
+import sys, os; sys.path.insert(0, '.')
+from pathlib import Path
+from tests.fixtures.synthetic_race import make_synthetic_race
+from boxbox.replay.build import build_race
+root = Path('/tmp/boxbox-synth'); root.mkdir(exist_ok=True)
+k = make_synthetic_race(root); os.environ['BOXBOX_DATA'] = str(root); build_race(k)"
+# 2. serve it
+BOXBOX_DATA=/tmp/boxbox-synth uv run uvicorn --factory boxbox.api.app:create_app
+# 3. in another shell
+npm --prefix web run dev
+```
+
+Open the viewer and check:
+
+- Play, pause, the 1/2/4/8/16x buttons and dragging the timeline all work.
+- A red band appears on the timeline; during it the cars freeze.
+- CCC disappears from the circle and shows `OUT` in the tower.
+- BBB carries a `-1L` tag.
+- The pit dot moves on the inner arc.
+- Clicking a tower row labels that car (otherwise only the top 3 are labelled).
+- The inset map shows the track outline with moving car dots.
