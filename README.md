@@ -23,7 +23,31 @@ uv run boxbox ingest --season 2024 --round 5
 uv run boxbox ingest --season 2023-2026
 ```
 
-API responses are cached in `data/openf1_cache`.
+API responses are cached in `data/openf1_cache` (always run from the repo root so the cache is reused).
+OpenF1 rate-limits aggressively: a race takes about 11 minutes from a cold cache, then seconds when re-run.
+
+Derive the replay artifacts (flagged laps, track layout, reference laps, frames) from the raw store:
+
+```bash
+uv run boxbox build --season 2024 --round 5
+uv run boxbox build --all
+```
+
+### Full backfill (2023-2026, overnight)
+
+```bash
+uv run boxbox ingest --season 2023-2026 && uv run boxbox build --all
+```
+
+That is roughly 90 races at about 11 minutes each, so around 16 hours. It is resumable: a race is only
+considered ingested once its `meta.json` is written, and `ingest` skips any race that has one, so after an
+interruption (or a failed race, which is printed as `SKIP season/round: reason` and left without
+`meta.json`) re-running the same command carries on with what is missing. Use `--force` to re-ingest a
+race from the cache after a transform change. Record the final `SKIP` list here once the backfill has run.
+
+Races ingested and checked so far: 2024 round 1 (Bahrain, dry), 2024 round 21 (Sao Paulo, wet with a
+red flag) and 2026 round 1 (Australia, 2026 regulations). The `network` tests
+(`uv run pytest -m network`) use `data/openf1_cache`, so they are fast after the first run.
 
 ## Viewer
 
