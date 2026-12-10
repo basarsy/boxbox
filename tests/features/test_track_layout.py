@@ -39,7 +39,13 @@ EMPTY: list = []
 
 
 def _build(ref, **kw):
-    args = dict(corners=CORNERS, in_laps=EMPTY, out_laps=EMPTY, drs_laps=EMPTY, xy_scale=1.0)
+    args = {
+        "corners": CORNERS,
+        "in_laps": EMPTY,
+        "out_laps": EMPTY,
+        "drs_laps": EMPTY,
+        "xy_scale": 1.0,
+    }
     args.update(kw)
     return build_layout(ref, **args)
 
