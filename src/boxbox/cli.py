@@ -25,6 +25,7 @@ def main(argv: list[str] | None = None) -> None:
     bld.add_argument("--season", type=int, default=None)
     bld.add_argument("--round", type=int, default=None)
     bld.add_argument("--all", action="store_true", help="build every ingested race")
+    sub.add_parser("serve", help="serve the replay API on 127.0.0.1:8000")
     args = p.parse_args(argv)
     if args.cmd == "ingest":
         seasons = _seasons(args.season)
@@ -44,6 +45,10 @@ def main(argv: list[str] | None = None) -> None:
         for key in keys:
             build_race(key)
             print(f"BUILT {key.season}/{key.round}")
+    elif args.cmd == "serve":
+        import uvicorn
+
+        uvicorn.run("boxbox.api.app:create_app", factory=True, host="127.0.0.1", port=8000)
 
 
 if __name__ == "__main__":
