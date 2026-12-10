@@ -2,6 +2,7 @@
 
 All "t" values are seconds since the race session's date_start (t0, tz-aware UTC).
 """
+import logging
 import re
 from datetime import datetime
 
@@ -9,6 +10,8 @@ import numpy as np
 import pandas as pd
 
 from boxbox.data.era import era_for_season
+
+log = logging.getLogger("boxbox")
 
 
 def to_t(iso: str, t0: datetime) -> float:
@@ -84,49 +87,79 @@ def _status_during(ts: pd.DataFrame, start: float, end: float) -> str:
 
 
 LAP_COLS = ["driver", "lap", "lap_time_s", "s1_s", "s2_s", "s3_s", "compound", "tyre_age", "stint",
-            "pit_in", "pit_out", "pit_in_t", "pit_out_t", "track_status", "position",
+            "pit_in", "pit_out", "pit_in_t", "pit_out_t", "pit_exit_t", "track_status", "position",
             "lap_start_t", "lap_end_t", "era"]
+
+
+DEFAULT_LANE_S = 22.0
+PIT_LAG_MAX_S = 40.0  # OpenF1 pit stamps can lag the real exit by tens of seconds (2026: median ~15 s)
+
+
+def _lane_s(pit: dict) -> float | None:
+    lane = pit.get("lane_duration")
+    if lane is None:
+        lane = pit.get("pit_duration")
+    return None if lane is None else float(lane)
 
 
 def _pit_in_t(pit: dict, t0) -> float:
     """OpenF1 stamps a pit record with the moment the car leaves the pit lane; the
     entry is that minus the time spent in the lane (checked against GPS: entry within
-    0.5 s, exit stamp ~3 s before the car rejoins the racing line)."""
-    lane = pit.get("lane_duration")
-    if lane is None:
-        lane = pit.get("pit_duration")
-    return to_t(pit["date"], t0) - float(lane or 0.0)
-
-
-PIT_LAP_TOLERANCE_S = 60.0  # OpenF1 pit stamps can lag the real exit by tens of seconds (2026)
+    0.5 s on 2024 data, exit stamp ~3 s before the car rejoins the racing line)."""
+    return to_t(pit["date"], t0) - float(_lane_s(pit) or 0.0)
 
 
 def _resolve_pit_laps(pits: list[dict], laps: list[dict], t0) -> list[dict]:
-    """Re-number pit records by time. OpenF1 sometimes stamps the wrong ``lap_number``
-    (2026 round 1: five first stops at ~t=1200 s say lap 46), so the in-lap is the lap
-    that was running when the car entered the lane, i.e. ``date - lane_duration``."""
-    starts: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+    """Normalise pit records: fill a missing lane time with the race median (a zero-length
+    window would be wrong) and re-number records whose ``lap_number`` cannot be right.
+
+    OpenF1 sometimes stamps the wrong ``lap_number`` (2026 round 1: five first stops at about
+    t=1200 s say lap 46) and 2026 stamps lag the real exit by up to ~40 s. The in-lap is
+    the lap whose line crossing falls inside the stop, which is the lane window
+    ``[date - lane - lag, date]``; when several fit, the one nearest the median lag.
+    A re-numbered record never replaces one that already holds that (driver, lap).
+    """
+    lanes = [x for x in (_lane_s(p) for p in pits) if x is not None]
+    median_lane = float(np.median(lanes)) if lanes else DEFAULT_LANE_S
+    ends: dict[int, list[tuple[float, int]]] = {}
     by: dict[int, list[tuple[float, int]]] = {}
     for r in laps:
         if r.get("date_start"):
             by.setdefault(r["driver_number"], []).append((to_t(r["date_start"], t0), int(r["lap_number"])))
     for n, v in by.items():
         v.sort()
-        starts[n] = (np.array([a for a, _ in v]), np.array([b for _, b in v]))
-    out = []
+        ends[n] = [(v[i + 1][0] if i + 1 < len(v) else v[i][0] + 100.0, v[i][1]) for i in range(len(v))]
+    out: list[dict] = []
+    taken: dict[tuple[int, int], int] = {}
     for p in pits:
         p = dict(p)
-        if p["driver_number"] in starts and p.get("date"):
-            st, num = starts[p["driver_number"]]
-            entry = _pit_in_t(p, t0)
-            k = int(np.searchsorted(st, entry, side="right")) - 1
-            stated = np.flatnonzero(num == p["lap_number"])
-            # the stated lap is plausible if the entry falls in it, or within a stamp lag after
-            # its end (the in-lap ends at the line, which the lane crosses shortly after entry)
-            ok = stated.size and st[stated[0]] <= entry + 1.0 and (
-                stated[0] + 1 >= len(st) or entry <= st[stated[0] + 1] + PIT_LAP_TOLERANCE_S)
-            if k >= 0 and not ok:
-                p["lap_number"] = int(num[k])
+        if _lane_s(p) is None:
+            log.warning("pit record without lane duration (driver %s lap %s): using race median %.1fs",
+                        p.get("driver_number"), p.get("lap_number"), median_lane)
+            p["lane_duration"] = median_lane
+        renumbered = False
+        if p["driver_number"] in ends and p.get("date"):
+            date = to_t(p["date"], t0)
+            lane = float(_lane_s(p))
+            lo = date - lane - PIT_LAG_MAX_S
+
+            e = ends[p["driver_number"]]
+            stated = next((end for end, num in e if num == p["lap_number"]), None)
+            if stated is None or not lo <= stated <= date:
+                mid = date - lane / 2 - 15.0
+                cands = [(abs(end - mid), num) for end, num in e if lo <= end <= date]
+                if cands:
+                    p["lap_number"] = min(cands)[1]
+                    renumbered = True
+        key = (p["driver_number"], p["lap_number"])
+        if key in taken:
+            if renumbered:
+                log.warning("pit record for driver %s re-numbered onto lap %s collides; dropped", key[0], key[1])
+                continue
+            log.warning("pit records collide on driver %s lap %s; keeping the one stamped there", key[0], key[1])
+            out[taken[key]] = p
+            continue
+        taken[key] = len(out)
         out.append(p)
     return out
 
@@ -199,6 +232,7 @@ def laps_frame(laps: list[dict], stints: list[dict], pits: list[dict], positions
                 "pit_out": pit_out,
                 "pit_in_t": _pit_in_t(pit, t0) if pit else np.nan,
                 "pit_out_t": to_t(prev["date"], t0) if (prev and pit_out) else np.nan,
+                "pit_exit_t": to_t(pit["date"], t0) if pit else np.nan,
                 "track_status": _status_during(track_status, start, end),
                 "position": pos,
                 "lap_start_t": start,

@@ -87,9 +87,11 @@ def test_tower_midrace_gaps_and_pit(client):
     assert by["BBB"]["status"] == "PIT"
     assert by["AAA"]["gap_to_leader_s"] == 0
     # AAA crossed lap 4 at 340, CCC lap 3 at 295, BBB lap 3 at 335 (AAA lap 3: 280)
-    assert [r["driver"] for r in rows] == ["AAA", "CCC", "BBB"]
+    # CCC retired at 325 (further round than BBB on track): retired cars rank below running ones
+    assert [r["driver"] for r in rows] == ["AAA", "BBB", "CCC"]
+    assert by["CCC"]["status"] == "OUT"
     assert by["BBB"]["gap_to_leader_s"] == pytest.approx(55.0)
-    assert by["BBB"]["interval_s"] == pytest.approx(40.0)
+    assert by["BBB"]["interval_s"] == pytest.approx(55.0)
     early = client.get(f"{BASE}/tower", params={"t": 105}).json()
     # no one has crossed the line yet: order is by track progress (CCC's 65 s laps beat BBB's 75 s)
     assert [r["driver"] for r in early] == ["AAA", "CCC", "BBB"]
@@ -244,7 +246,7 @@ def test_tower_lists_did_not_start_car_last_as_out(tmp_path, monkeypatch):
     assert rows[-1]["gap_to_leader_s"] is None
 
 
-def test_tower_gaps_never_negative_after_a_pass_since_the_line(tmp_path, monkeypatch):
+def test_tower_gaps_null_when_crossings_disagree_with_the_order(tmp_path, monkeypatch):
     from boxbox.data import store
 
     monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
@@ -257,4 +259,4 @@ def test_tower_gaps_never_negative_after_a_pass_since_the_line(tmp_path, monkeyp
     rows = TestClient(create_app()).get(f"{BASE}/tower", params={"t": 162}).json()
     by = {r["driver"]: r for r in rows}
     assert rows[0]["driver"] == "AAA" and by["BBB"]["position"] > 1
-    assert by["BBB"]["gap_to_leader_s"] >= 0 and by["BBB"]["interval_s"] >= 0
+    assert by["BBB"]["gap_to_leader_s"] is None and by["BBB"]["interval_s"] is None

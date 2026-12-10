@@ -192,3 +192,9 @@ def test_drs_zone_holes_closed_and_slivers_dropped():
     assert len(lay.drs_zones) == 1
     s, e = lay.drs_zones[0]
     assert abs(s - 100) <= 5 and abs(e - 300) <= 5
+
+
+def test_stray_drs_samples_give_no_zones():
+    # a handful of open samples (fraction < 0.2 in the busiest bin) is noise, not a zone
+    laps = [_lap(drs_fn=lambda d, i=i: 12 if (100 <= d < 300 and i == 0) else 0) for i in range(20)]
+    assert _build(_lap(), drs_laps=laps).drs_zones == []

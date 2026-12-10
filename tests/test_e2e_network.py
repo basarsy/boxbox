@@ -30,6 +30,16 @@ def test_ingest_build_serve_real_race(tmp_path, monkeypatch):
         assert len(api.get(f"{base}/tower", params={"t": mid}).json()) == field[key.season]
         w = api.get(f"{base}/frames", params={"t0": mid, "t1": mid + 60}).json()
         assert len(w["cars"]) >= 18
+    for key in keys:
+        # outside red-flag periods no car is in the pit lane for more than 10% of the race
+        fr, ts = read_table(key, "frames"), read_table(key, "track_status").sort_values("t")
+        red = fr["t"] < 0
+        ends = list(ts["t"].iloc[1:]) + [float("inf")]
+        for t0, t1, code in zip(ts["t"], ends, ts["code"], strict=True):
+            if code == "5":
+                red |= (fr["t"] >= t0) & (fr["t"] < t1)
+        share = fr[~red].groupby("driver")["in_pit"].mean()
+        assert share.max() <= 0.10, share.sort_values().tail(3).to_dict()
     # 2026 has no DRS: the zone list may be empty, so only its type is checked
     assert isinstance(api.get("/api/races/2026/1/circle/30").json()["drs"], list)
     assert set(read_table(RaceKey(2026, 1), "laps")["era"]) == {"2026"}

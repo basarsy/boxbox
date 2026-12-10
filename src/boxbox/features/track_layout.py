@@ -11,6 +11,7 @@ PIT_DEVIATION_M = 10.0  # pit lanes run ~15 m or more from the racing line; raci
 PIT_MIN_RUN = 3  # consecutive off-track samples needed to call a pit lane
 DRS_OPEN_CODE = 10
 DRS_BIN_M = 5.0
+DRS_FLOOR_FRACTION = 0.2  # below this in the busiest bin there is no DRS zone at all
 DRS_MERGE_GAP_M = 50.0
 DRS_MIN_ZONE_M = 50.0
 DRS_MIN_FRACTION = 0.5  # of the busiest bin: DRS only opens for cars within 1 s, so absolute rates are low
@@ -137,7 +138,7 @@ def _drs_zones(drs_laps: list[pd.DataFrame], length: float) -> list[tuple[float,
     total = np.bincount(bins, minlength=nb)
     opened = np.bincount(bins, weights=is_open, minlength=nb)
     frac = np.divide(opened, total, out=np.zeros(nb), where=total > 0)
-    flags = (frac >= DRS_MIN_FRACTION * frac.max()) if frac.max() > 0 else np.zeros(nb, dtype=bool)
+    flags = (frac >= DRS_MIN_FRACTION * frac.max()) if frac.max() >= DRS_FLOOR_FRACTION else np.zeros(nb, dtype=bool)
     zones: list[tuple[float, float]] = []
     start = None
     for i, f in enumerate(flags):

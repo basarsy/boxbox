@@ -5,6 +5,7 @@ import pandas as pd
 
 from boxbox.features.circle import TWO_PI, ReferenceLap, angle_at
 
+PIT_CAP_S = 40.0  # last-resort bound on a stop with neither an exit stamp nor an out-lap
 XY_TO_M = 0.1  # OpenF1 x/y are decimetres
 
 
@@ -28,15 +29,18 @@ def _grid(laps: pd.DataFrame, results: pd.DataFrame, hz: float) -> np.ndarray:
 
 
 def _pit_mask(laps_d: pd.DataFrame, grid: np.ndarray) -> np.ndarray:
-    """in_pit: [pit_in_t of an in-lap, pit_out_t of the following out-lap]."""
+    """in_pit: [pit_in_t, exit stamp] of each in-lap. Never open-ended: without an exit
+    stamp it ends at the next out-lap's pit_out_t, else ``PIT_CAP_S`` after entry."""
     mask = np.zeros(len(grid), dtype=bool)
     outs = laps_d[laps_d["pit_out"].fillna(False).astype(bool)].set_index("lap")["pit_out_t"]
     for row in laps_d[laps_d["pit_in"].fillna(False).astype(bool)].itertuples():
         if pd.isna(row.pit_in_t):
             continue
-        end = outs.get(row.lap + 1, np.nan)
-        end = np.inf if pd.isna(end) else float(end)
-        mask |= (grid >= row.pit_in_t) & (grid <= end)
+        exit_t = getattr(row, "pit_exit_t", np.nan)
+        if pd.isna(exit_t):
+            exit_t = outs.get(row.lap + 1, np.nan)
+        end = row.pit_in_t + PIT_CAP_S if pd.isna(exit_t) else float(exit_t)
+        mask |= (grid >= row.pit_in_t) & (grid <= max(end, row.pit_in_t))
     return mask
 
 

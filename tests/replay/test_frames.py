@@ -139,3 +139,25 @@ def test_in_pit_geometry_covers_lane_when_stamps_are_late(tmp_path, monkeypatch)
     late = geo[(geo["t"] > syn.PIT_OUT_T) & geo["in_pit"]]
     assert len(late) > 0 and (late["lap"] == 4).all() and (late["dist_m"] <= 300).all()
     assert not _car(build_frames(tel, laps, res, refs, pit_entry_m=900.0, pit_exit_m=300.0), "AAA")["in_pit"].any()
+
+
+def test_in_pit_window_is_bounded_without_a_following_out_lap(tmp_path, monkeypatch):
+    from boxbox.data import store
+
+    monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
+    key = make_synthetic_race(tmp_path)
+    laps = flag_laps(store.read_table(key, "laps"))
+    tel = store.read_table(key, "telemetry")
+    res = store.read_table(key, "results")
+    refs = reference_laps_by_lap(laps, tel, store.read_table(key, "quali_ref"))
+    # AAA stops on lap 2 (t=160-180 stamp window) and the next lap is not flagged pit_out
+    i = laps.index[(laps.driver == "AAA") & (laps.lap == 2)][0]
+    laps["pit_exit_t"] = np.nan
+    laps.loc[i, ["pit_in", "pit_in_t", "pit_exit_t"]] = [True, 160.0, 180.0]
+    a = _car(build_frames(tel, laps, res, refs), "AAA")
+    assert a[(a["t"] >= 160) & (a["t"] <= 180)]["in_pit"].all()
+    assert not a[a["t"] > 180.5]["in_pit"].any()
+    # without an exit stamp it is still capped, not open to the end of the race
+    laps = laps.drop(columns="pit_exit_t")
+    a = _car(build_frames(tel, laps, res, refs), "AAA")
+    assert not a[a["t"] > 160 + 41]["in_pit"].any()

@@ -88,7 +88,7 @@ def test_laps_frame_pits_stints_status():
     df = laps_frame(_laps_all(l1, l2), stints, pits, positions, ts, {1: "VER", 2: "HAM"}, T0, 2024)
     assert list(df.columns) == [
         "driver", "lap", "lap_time_s", "s1_s", "s2_s", "s3_s", "compound", "tyre_age", "stint",
-        "pit_in", "pit_out", "pit_in_t", "pit_out_t", "track_status", "position",
+        "pit_in", "pit_out", "pit_in_t", "pit_out_t", "pit_exit_t", "track_status", "position",
         "lap_start_t", "lap_end_t", "era"]
     a = df[df.driver == "VER"].reset_index(drop=True)
     assert len(df) == 8 and set(df.driver) == {"VER", "HAM"}
@@ -252,6 +252,40 @@ def test_pit_lap_number_is_corrected_by_time_when_openf1_stamps_a_wrong_lap():
     assert df["pit_in"].tolist() == [False, False, True, False]
     assert df["pit_in_t"][2] == 245.0 and df["pit_out_t"][3] == 305.0
     # a plausible stated lap is left alone, including an entry just after the line
-    ok = [{"driver_number": 1, "lap_number": 2, "date": iso(130), "lane_duration": 28.0}]
+    ok = [{"driver_number": 1, "lap_number": 1, "date": iso(130), "lane_duration": 28.0}]
     df = laps_frame(l1, [], ok, [], track_status_frame([], T0), {1: "VER"}, T0, 2024)
+    assert df["pit_in"].tolist() == [True, False, False, False]
+
+
+def _stop_laps():
+    # lap 2 runs 100-200 and is the in-lap; a 2026-style stamp lags the real exit by 15 s
+    l1 = _laps(1, [0, 100, 200, 300], [100.0] * 4)
+    l1[2]["is_pit_out_lap"] = True
+    return l1
+
+
+def test_lagged_stamp_landing_early_in_the_next_lap_still_resolves_to_the_in_lap():
+    # real entry ~190, lane 18 s, exit ~208; stamp lags 15 s -> date 223, date - lane = 205 (lap 3)
+    bad = [{"driver_number": 1, "lap_number": 46, "date": iso(223), "lane_duration": 18.0}]
+    df = laps_frame(_stop_laps(), [], bad, [], track_status_frame([], T0), {1: "VER"}, T0, 2026)
     assert df["pit_in"].tolist() == [False, True, False, False]
+    assert df["pit_exit_t"][1] == 223.0 and df["pit_out_t"][2] == 223.0
+    # and a correctly stated in-lap with the same lag is kept
+    good = [{"driver_number": 1, "lap_number": 2, "date": iso(223), "lane_duration": 18.0}]
+    df = laps_frame(_stop_laps(), [], good, [], track_status_frame([], T0), {1: "VER"}, T0, 2026)
+    assert df["pit_in"].tolist() == [False, True, False, False]
+
+
+def test_missing_lane_duration_uses_race_median():
+    pits = [{"driver_number": 1, "lap_number": 1, "date": iso(130), "lane_duration": 28.0},
+            {"driver_number": 1, "lap_number": 3, "date": iso(330), "lane_duration": None, "pit_duration": None}]
+    df = laps_frame(_laps(1, [0, 100, 200, 300], [100.0] * 4), [], pits, [], track_status_frame([], T0),
+                    {1: "VER"}, T0, 2024)
+    assert df["pit_in_t"][2] == 330.0 - 28.0  # median of the one known lane time, not zero length
+
+
+def test_renumbered_pit_record_does_not_overwrite_the_one_stamped_there():
+    pits = [{"driver_number": 1, "lap_number": 2, "date": iso(210), "lane_duration": 18.0},
+            {"driver_number": 1, "lap_number": 46, "date": iso(215), "lane_duration": 20.0}]
+    df = laps_frame(_stop_laps(), [], pits, [], track_status_frame([], T0), {1: "VER"}, T0, 2026)
+    assert df["pit_exit_t"][1] == 210.0 and df["pit_in_t"][1] == 192.0

@@ -212,13 +212,13 @@ def _tower(race: _Race, t: float) -> list[dict]:
     if not info:
         return []
     grid = ix.grid
-    # Order by track progress (lap + circle angle) so overtakes and pit stops show as they
+    # Retired cars rank below every running car. Order by track progress (lap + circle angle) so overtakes and pit stops show as they
     # happen, as in OpenF1's live positions; on the grid, before the field has spread out,
     # fall back to grid order.
     started = max(d["prog"] for d in info.values()) >= START_PROGRESS
     order = sorted(
         info,
-        key=lambda c: (info[c]["dns"], -info[c]["prog"] if started else 0.0, grid.get(c, 99), c),
+        key=lambda c: (info[c]["out"], info[c]["dns"], -info[c]["prog"] if started else 0.0, grid.get(c, 99), c),
     )
     lead = order[0]
     leader_n = info[lead]["n"]
@@ -234,7 +234,9 @@ def _tower(race: _Race, t: float) -> list[dict]:
             elif lapped > 0:
                 gap = _fmt_lapped(lapped)
             elif n in info[lead]["cross"]:
-                gap = max(0.0, d["cross"][n] - info[lead]["cross"][n])  # >= 0 even after a pass since the line
+                gap = d["cross"][n] - info[lead]["cross"][n]
+                if gap < 0:  # order is by progress, crossings disagree after a pass since the line
+                    gap = None
             if i > 0:
                 a = info[order[i - 1]]
                 a_lapped = (leader_n - a["n"]) if a["out"] else a["down"]
@@ -242,7 +244,9 @@ def _tower(race: _Race, t: float) -> list[dict]:
                 if b_lapped > a_lapped:
                     interval = _fmt_lapped(b_lapped - a_lapped)
                 elif n in a["cross"]:
-                    interval = max(0.0, d["cross"][n] - a["cross"][n])
+                    interval = d["cross"][n] - a["cross"][n]
+                    if interval < 0:
+                        interval = None
         rows.append({
             "position": i + 1, "driver": code, "gap_to_leader_s": gap, "interval_s": interval,
             "compound": d["compound"], "tyre_age": d["tyre_age"], "stops": d["stops"],
