@@ -87,3 +87,14 @@ def test_failed_rebuild_leaves_no_stale_frames(tmp_path, monkeypatch):
         build_race(key)
     assert (store.race_dir(key) / "laps_flagged.parquet").exists()
     assert not frames.exists()
+
+
+def test_build_race_without_corner_map(tmp_path, monkeypatch):
+    # MultiViewer has no corner map for some circuits; ingest then stores an empty corners table
+    monkeypatch.setenv("BOXBOX_DATA", str(tmp_path))
+    key = make_synthetic_race(tmp_path)
+    store.write_table(key, "corners", pd.DataFrame({"number": pd.Series(dtype=int), "letter": pd.Series(dtype=str),
+                                                     "dist_m": pd.Series(dtype=float)}))
+    build_race(key)
+    layout = json.loads((store.race_dir(key) / "layout.json").read_text())
+    assert layout["corners"] == []
