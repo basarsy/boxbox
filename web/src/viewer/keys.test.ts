@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { keyAction } from "./keys";
 
-const k = (key: string, shiftKey = false, targetTag = "BODY") => keyAction({ key, shiftKey, targetTag });
+const k = (key: string, shiftKey = false, targetTag = "BODY", mods: { ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean } = {}) =>
+  keyAction({ key, shiftKey, targetTag, ...mods });
 
 describe("keyAction", () => {
   it("maps playback keys", () => {
@@ -18,5 +19,15 @@ describe("keyAction", () => {
   });
   it("ignores keys typed into form controls", () => {
     for (const tag of ["SELECT", "INPUT", "TEXTAREA"]) expect(k(" ", false, tag)).toBeNull();
+  });
+
+  it("leaves browser shortcuts with Ctrl, Cmd or Alt alone", () => {
+    expect(k("ArrowLeft", false, "BODY", { altKey: true })).toBeNull();
+    expect(k("ArrowRight", false, "BODY", { metaKey: true })).toBeNull();
+    expect(k("1", false, "BODY", { ctrlKey: true })).toBeNull();
+  });
+  it("lets a focused button handle Space itself, so play does not toggle twice", () => {
+    expect(k(" ", false, "BUTTON")).toBeNull();
+    expect(k("ArrowRight", false, "BUTTON")).toEqual({ kind: "seek", dt: 10 });
   });
 });

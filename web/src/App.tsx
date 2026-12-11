@@ -170,7 +170,10 @@ function Viewer({ season, round, data, picker }: { season: number; round: number
   const { play, pause, seek, setSpeed, playing } = pb;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const a = keyAction({ key: e.key, shiftKey: e.shiftKey, targetTag: (e.target as HTMLElement | null)?.tagName ?? "" });
+      const a = keyAction({
+        key: e.key, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey,
+        targetTag: (e.target as HTMLElement | null)?.tagName ?? "",
+      });
       if (!a) return;
       e.preventDefault();
       const t = getT();
