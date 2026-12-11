@@ -1,5 +1,6 @@
 import type { Timeline } from "../api";
 import { STATUS_COLORS } from "../circle/palette";
+import { weatherRuns } from "../viewer/derive";
 
 
 interface Props {
@@ -40,14 +41,21 @@ export function TimelineBar({ timeline, t0, t1, t, onSeek }: Props) {
           }}
         />
       ))}
+      <div className="ticks">
+        {timeline.laps.filter((l) => l.t >= t0 && l.t <= t1).map((l) => (
+          <div key={l.lap} className={l.lap % 10 === 0 ? "tick major" : "tick"} style={{ left: pct(l.t) }}>
+            {l.lap % 10 === 0 && <span>{l.lap}</span>}
+          </div>
+        ))}
+      </div>
       <div className="weather">
-        {timeline.weather.map((w, i) => {
-          const start = Math.max(w.t, t0);
-          const end = Math.min(timeline.weather[i + 1]?.t ?? t1, t1);
+        {weatherRuns(timeline.weather, t1).map((w, i) => {
+          const start = Math.max(w.t0, t0);
+          const end = Math.min(w.t1, t1);
           return (
             <div
               key={i}
-              title={`air ${w.air_c ?? "?"} C, track ${w.track_c ?? "?"} C`}
+              title={`${w.rain ? "rain" : "dry"} ${Math.round(start)}–${Math.round(end)} s`}
               style={{
                 left: pct(start),
                 width: `${((Math.max(end - start, 0) / span) * 100).toFixed(3)}%`,

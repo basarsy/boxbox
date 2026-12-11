@@ -13,7 +13,8 @@ import { TimelineBar } from "./components/TimelineBar";
 import { TimingTower } from "./components/TimingTower";
 import { evictWindows, near, retryDelayMs, windowIndex, windowRange, windowsToLoad } from "./playback/windows";
 import { carAngleAt, carStateAt, carXYAt, usePlayback, type Speed } from "./playback/usePlayback";
-import { feedAt, lapAt, neighbours, statusAt, toggleFocus, weatherAt } from "./viewer/derive";
+import { feedAt, lapAt, neighbours, nextLapStart, prevLapStart, statusAt, toggleFocus, weatherAt } from "./viewer/derive";
+import { keyAction } from "./viewer/keys";
 
 const SPEEDS: Speed[] = [1, 2, 4, 8, 16];
 
@@ -164,11 +165,26 @@ function Viewer({ season, round, data, picker }: { season: number; round: number
   }, [frames, pb.t, meta, colors, compounds]);
 
   const pick = (d: string) => setSelected((cur) => toggleFocus(cur, d));
+  const prevLap = prevLapStart(timeline.laps, pb.t);
+  const nextLap = nextLapStart(timeline.laps, pb.t);
+  const { play, pause, seek, setSpeed, playing } = pb;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSelected(null); };
+    const onKey = (e: KeyboardEvent) => {
+      const a = keyAction({ key: e.key, shiftKey: e.shiftKey, targetTag: (e.target as HTMLElement | null)?.tagName ?? "" });
+      if (!a) return;
+      e.preventDefault();
+      const t = getT();
+      if (a.kind === "toggle") (playing ? pause : play)();
+      else if (a.kind === "seek") seek(t + a.dt);
+      else if (a.kind === "lap") {
+        const to = a.dir < 0 ? prevLapStart(timeline.laps, t) : nextLapStart(timeline.laps, t);
+        if (to != null) seek(to);
+      } else if (a.kind === "speed") setSpeed(a.speed);
+      else setSelected(null);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [getT, play, pause, seek, setSpeed, playing, timeline]);
   const focus = useMemo<Focus>(() => {
     if (!selected) return { driver: null, near: new Set(), gaps: {} };
     const { ahead, behind, self } = neighbours(tower, selected);
@@ -209,7 +225,9 @@ function Viewer({ season, round, data, picker }: { season: number; round: number
           {!frames && <p>Loading frames...</p>}
           {frameError && <p className="error">{frameError}</p>}
           <div className="controls">
-            <button onClick={pb.playing ? pb.pause : pb.play}>{pb.playing ? "Pause" : "Play"}</button>
+            <button disabled={prevLap == null} title="Previous lap (Shift+←)" onClick={() => prevLap != null && pb.seek(prevLap)}>⏮</button>
+            <button onClick={pb.playing ? pb.pause : pb.play} title="Play/pause (Space)">{pb.playing ? "Pause" : "Play"}</button>
+            <button disabled={nextLap == null} title="Next lap (Shift+→)" onClick={() => nextLap != null && pb.seek(nextLap)}>⏭</button>
             {SPEEDS.map((s) => (
               <button key={s} className={s === pb.speed ? "active" : ""} onClick={() => pb.setSpeed(s)}>{s}x</button>
             ))}
