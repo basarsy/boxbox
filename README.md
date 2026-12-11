@@ -74,6 +74,22 @@ uv run boxbox serve          # API at http://127.0.0.1:8000
 npm --prefix web run dev     # viewer at http://localhost:5173
 ```
 
+### Using the viewer
+
+- The status bar shows the race picker, the flag at the playhead (filled with the flag colour when not green),
+  the lap, the weather and a **Legend** toggle that explains every colour.
+- Click a driver in the timing tower, or a car on the circle or map, to focus on them: other cars fade, the
+  cars ahead and behind show their gaps, and a driver card appears. Click the driver again or press Esc to clear.
+- The race control feed under the tower shows the last 5 messages.
+
+| Key | Action |
+|---|---|
+| Space | Play / pause |
+| ← / → | Back / forward 10 s |
+| Shift+← / Shift+→ | Previous / next lap |
+| 1–5 | Speed 1x, 2x, 4x, 8x, 16x |
+| Esc | Clear driver focus |
+
 Playback bounds come from `frames_t0` and `frames_t1` on the race detail endpoint
 (`/api/races/{season}/{round}`): the first and last frame times of the built race.
 
