@@ -1,8 +1,19 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { Layout } from "../api";
+import { focusOpacity } from "../viewer/derive";
+import { pickCar } from "../viewer/pick";
 
 export interface MapDot { driver: string; x: number; y: number; color: string }
-interface Props { layout: Layout; dots: MapDot[]; size: number }
+interface Props {
+  layout: Layout;
+  dots: MapDot[];
+  size: number;
+  focus?: string | null;
+  near?: Set<string>;
+  onPick?: (driver: string) => void;
+}
+
+const EMPTY = new Set<string>();
 
 /** Fit the centreline into the square canvas and pre-render the outline once. */
 function useTrack(layout: Layout, size: number) {
@@ -41,7 +52,7 @@ function useTrack(layout: Layout, size: number) {
   }, [layout, size]);
 }
 
-export function InsetMap({ layout, dots, size }: Props) {
+export function InsetMap({ layout, dots, size, focus = null, near = EMPTY, onPick }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const track = useTrack(layout, size);
   useEffect(() => {
@@ -53,12 +64,28 @@ export function InsetMap({ layout, dots, size }: Props) {
     canvas.height = size * dpr;
     ctx.drawImage(track.off, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    for (const d of dots) {
+    const order = [...dots].sort((a, b) => Number(a.driver === focus) - Number(b.driver === focus));
+    for (const d of order) {
+      const focused = d.driver === focus;
+      ctx.globalAlpha = focusOpacity(d.driver, focus, near);
       ctx.beginPath();
-      ctx.arc(track.px(d.x), track.py(d.y), 4, 0, Math.PI * 2);
+      ctx.arc(track.px(d.x), track.py(d.y), focused ? 6 : 4, 0, Math.PI * 2);
       ctx.fillStyle = d.color;
       ctx.fill();
+      if (focused) {
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#fff";
+        ctx.stroke();
+      }
     }
-  }, [track, dots, size]);
-  return <canvas ref={ref} style={{ width: size, height: size }} />;
+    ctx.globalAlpha = 1;
+  }, [track, dots, size, focus, near]);
+  const onClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!onPick || !track) return;
+    const b = e.currentTarget.getBoundingClientRect();
+    const pts = dots.map((d) => ({ driver: d.driver, x: track.px(d.x), y: track.py(d.y) }));
+    const hit = pickCar(pts, e.clientX - b.left, e.clientY - b.top, 8);
+    if (hit) onPick(hit);
+  };
+  return <canvas ref={ref} style={{ width: size, height: size, cursor: onPick ? "pointer" : undefined }} onClick={onClick} />;
 }

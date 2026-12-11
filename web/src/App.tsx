@@ -4,11 +4,12 @@ import {
   type CircleInfo, type FramesChunk, type RaceMeta, type RaceSummary, type Timeline, type TowerRow,
 } from "./api";
 import { InsetMap, type MapDot } from "./components/InsetMap";
-import { RaceCircle, type CarDot } from "./components/RaceCircle";
+import { RaceCircle, type CarDot, type Focus } from "./components/RaceCircle";
 import { TimelineBar } from "./components/TimelineBar";
 import { TimingTower } from "./components/TimingTower";
 import { evictWindows, near, retryDelayMs, windowIndex, windowRange, windowsToLoad } from "./playback/windows";
 import { carAngleAt, carStateAt, carXYAt, usePlayback, type Speed } from "./playback/usePlayback";
+import { neighbours, toggleFocus } from "./viewer/derive";
 
 const SPEEDS: Speed[] = [1, 2, 4, 8, 16];
 
@@ -157,6 +158,24 @@ function Viewer({ season, round, data }: { season: number; round: number; data: 
     return { cars, dots };
   }, [frames, pb.t, meta, colors, compounds]);
 
+  const pick = (d: string) => setSelected((cur) => toggleFocus(cur, d));
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSelected(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const focus = useMemo<Focus>(() => {
+    if (!selected) return { driver: null, near: new Set(), gaps: {} };
+    const { ahead, behind, self } = neighbours(tower, selected);
+    const fmt = (v: number | string | null, sign: string) =>
+      v == null ? "" : typeof v === "string" ? v : `${sign}${v.toFixed(1)}`;
+    const near = new Set<string>();
+    const gaps: Record<string, string> = {};
+    if (ahead) { near.add(ahead.driver); gaps[ahead.driver] = fmt(self?.interval_s ?? null, "+"); }
+    if (behind) { near.add(behind.driver); gaps[behind.driver] = fmt(behind.interval_s, "\u2212"); }
+    return { driver: selected, near, gaps };
+  }, [selected, tower]);
+
   const labelled = useMemo(() => {
     const s = new Set(tower.slice(0, 3).map((r) => r.driver));
     if (selected) s.add(selected);
@@ -166,7 +185,7 @@ function Viewer({ season, round, data }: { season: number; round: number; data: 
   return (
     <div className="viewer">
       <div className="main">
-        {circle ? <RaceCircle circle={circle} cars={cars} size={640} labelled={labelled} /> : <p>Loading circle...</p>}
+        {circle ? <RaceCircle circle={circle} cars={cars} size={640} labelled={labelled} focus={focus} onPick={pick} /> : <p>Loading circle...</p>}
         {!frames && <p>Loading frames...</p>}
         {frameError && <p className="error">{frameError}</p>}
         <div className="controls">
@@ -179,8 +198,8 @@ function Viewer({ season, round, data }: { season: number; round: number; data: 
         <TimelineBar timeline={timeline} t0={t0} t1={t1} t={pb.t} onSeek={pb.seek} />
       </div>
       <div className="side">
-        <InsetMap layout={meta.layout} dots={dots} size={220} />
-        <TimingTower rows={tower} colors={colors} selected={selected} onSelect={setSelected} />
+        <InsetMap layout={meta.layout} dots={dots} size={220} focus={selected} near={focus.near} onPick={pick} />
+        <TimingTower rows={tower} colors={colors} selected={selected} onSelect={pick} />
       </div>
     </div>
   );
