@@ -192,6 +192,10 @@ def _fmt_lapped(k: int) -> str:
     return f"+{k}L"
 
 
+def _grid_slot(g) -> int | None:
+    return None if g is None or pd.isna(g) else int(g)
+
+
 def _tower(race: _Race, t: float) -> list[dict]:
     ix = race.index()
     info = {}
@@ -253,6 +257,7 @@ def _tower(race: _Race, t: float) -> list[dict]:
             "position": i + 1, "driver": code, "gap_to_leader_s": gap, "interval_s": interval,
             "compound": d["compound"], "tyre_age": d["tyre_age"], "stops": d["stops"],
             "status": "OUT" if d["out"] else ("PIT" if d["pit"] else "RUN"),
+            "grid": _grid_slot(ix.grid.get(code)),
         })
     return clean(rows)
 
@@ -273,7 +278,10 @@ def _timeline(race: _Race) -> dict:
     ]
     rc = race.table("race_control")
     messages = [{"t": r.t, "text": r.text} for r in rc.itertuples()]
-    return clean({"track_status": status, "weather": weather, "messages": messages})
+    lf = race.table("laps_flagged").dropna(subset=["lap_start_t"])
+    starts = lf.groupby("lap")["lap_start_t"].min().sort_index()
+    laps = [{"lap": int(n), "t": float(t)} for n, t in starts.items()]
+    return clean({"track_status": status, "weather": weather, "messages": messages, "laps": laps})
 
 
 def create_app() -> FastAPI:
