@@ -17,7 +17,9 @@ DEFAULT_CACHE = Path("data/openf1_cache")
 
 
 class OpenF1Client:
-    def __init__(self, cache_dir: Path = DEFAULT_CACHE, min_interval_s: float = 0.4,
+    # OpenF1's free tier allows ~30 requests/minute; pacing just under that avoids
+    # bursting into 429s and their 60 s Retry-After penalties.
+    def __init__(self, cache_dir: Path = DEFAULT_CACHE, min_interval_s: float = 2.1,
                  max_retries: int = 5, transport: httpx.BaseTransport | None = None,
                  sleep=time.sleep):
         self.cache_dir = Path(cache_dir)

@@ -140,8 +140,10 @@ def test_tower_empty_laps_returns_empty(tmp_path, monkeypatch):
     build_race(key)
     lf = store.read_table(key, "laps_flagged")
     store.write_table(key, "laps_flagged", lf.iloc[0:0])
-    r = TestClient(create_app()).get(f"{BASE}/tower", params={"t": 200})
+    c = TestClient(create_app())
+    r = c.get(f"{BASE}/tower", params={"t": 200})
     assert r.status_code == 200 and r.json() == []
+    assert c.get(f"{BASE}/timeline").json()["laps"] == []
 
 
 def test_cors_allows_viewer_origin(client):
@@ -282,3 +284,15 @@ def test_race_cache_is_an_lru_of_three(tmp_path, monkeypatch):
     assert c.get("/api/races/2024/1").status_code == 200  # touch 1: now most recent
     assert c.get("/api/races/2024/4").status_code == 200  # evicts 2, the least recent
     assert sorted(k.round for k in app.state.race_cache) == [1, 3, 4]
+
+
+def test_timeline_has_lap_starts(client):
+    laps = client.get(f"{BASE}/timeline").json()["laps"]
+    assert [lap["lap"] for lap in laps] == [1, 2, 3, 4, 5, 6]  # synthetic race has 6 laps
+    assert all(b["t"] > a["t"] for a, b in zip(laps, laps[1:], strict=False))
+
+
+def test_tower_rows_have_grid(client):
+    rows = client.get(f"{BASE}/tower", params={"t": 50}).json()
+    assert rows and all("grid" in r for r in rows)
+    assert all(r["grid"] is None or isinstance(r["grid"], int) for r in rows)

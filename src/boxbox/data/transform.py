@@ -24,7 +24,11 @@ def _ts(series: pd.Series, t0: datetime) -> pd.Series:
 
 
 def _num(x) -> float:
-    return np.nan if x is None else float(x)
+    """float(x), or NaN for missing/non-numeric values (OpenF1 uses e.g. "RT" for a retired qualifier)."""
+    try:
+        return np.nan if x is None else float(x)
+    except (TypeError, ValueError):
+        return np.nan
 
 
 # ---------------------------------------------------------------- track status

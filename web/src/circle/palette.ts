@@ -20,3 +20,21 @@ export const COMPOUND_COLORS: Record<Compound, string> = {
 export function compoundColor(c: string | null | undefined): string {
   return COMPOUND_COLORS[(c ?? "UNKNOWN") as Compound] ?? COMPOUND_COLORS.UNKNOWN;
 }
+
+export const STATUS_COLORS: Record<string, string> = {
+  "1": "#2e7d32",
+  "2": "#f9a825",
+  "4": "#ef6c00",
+  "5": "#c62828",
+  "6": "#8e24aa",
+  "7": "#8e24aa",
+};
+
+export const STATUS_LABELS: Record<string, string> = {
+  "1": "GREEN",
+  "2": "YELLOW",
+  "4": "SAFETY CAR",
+  "5": "RED FLAG",
+  "6": "VSC",
+  "7": "VSC ENDING",
+};

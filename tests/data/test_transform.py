@@ -307,3 +307,11 @@ def test_warn_when_driver_has_laps_but_no_telemetry(caplog):
     assert len(caplog.records) == 1
     msg = caplog.records[0].getMessage()
     assert "BBB" in msg and "2024" in msg and "AAA" not in msg
+
+
+def test_results_non_numeric_grid_position_is_nan():
+    # OpenF1 reports a driver who retired in qualifying with position "RT"
+    sr = [{"position": 1, "driver_number": 6, "dnf": False, "dns": False, "dsq": False, "gap_to_leader": 0}]
+    drivers = [{"driver_number": 6, "name_acronym": "HAD", "team_name": "T", "team_colour": "ffffff"}]
+    r = results_frame(sr, drivers, grid=[{"driver_number": 6, "position": "RT"}])
+    assert math.isnan(r["grid"][0])

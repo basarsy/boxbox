@@ -59,12 +59,14 @@ export interface TowerRow {
   tyre_age: number | null;
   stops: number;
   status: "RUN" | "PIT" | "OUT";
+  grid: number | null;
 }
 
 export interface Timeline {
   track_status: { t0: number; t1: number; code: string }[];
   weather: { t: number; air_c: number | null; track_c: number | null; rain: boolean | number | null }[];
   messages: { t: number; text: string }[];
+  laps: { lap: number; t: number }[];
 }
 
 async function getJson<T>(path: string): Promise<T> {

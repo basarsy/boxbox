@@ -111,9 +111,14 @@ def ingest_race(key: RaceKey, force: bool = False, client: OpenF1Client | None =
         clean = laps_df[~laps_df["pit_in"] & ~laps_df["pit_out"] & (laps_df["lap"] > 1)].dropna(subset=["lap_time_s"])
         best = clean.loc[clean["lap_time_s"].idxmin()]
         ref = tel[(tel["driver"] == best["driver"]) & (tel["lap"] == best["lap"])]
+        if ref.empty:
+            raise ValueError(f"no location telemetry for the fastest lap ({best['driver']} lap {int(best['lap'])}); "
+                             "OpenF1's location feed for this race is incomplete")
         corners = corners_frame(client.circuit(race["circuit_key"], key.season), ref["x"], ref["y"], ref["dist_m"])
         if corners.empty:
-            raise ValueError("no corners")
+            # MultiViewer has no map for some circuits (e.g. new venues); the replay works without corner labels
+            log.warning("no corner map for circuit %s in %s/%s; replay will have no corner labels",
+                        race["circuit_key"], key.season, key.round)
 
         quali_ref = None
         if quali:
