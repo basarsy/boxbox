@@ -1,13 +1,6 @@
 import type { Timeline } from "../api";
+import { STATUS_COLORS } from "../circle/palette";
 
-const STATUS_COLORS: Record<string, string> = {
-  "1": "#2e7d32", // green
-  "2": "#f9a825", // yellow
-  "4": "#ef6c00", // safety car
-  "5": "#c62828", // red flag
-  "6": "#8e24aa", // virtual safety car
-  "7": "#8e24aa", // VSC ending
-};
 
 interface Props {
   timeline: Timeline;
