@@ -66,13 +66,16 @@ export function weatherAt(w: Weather[], t: number): Weather | null {
 }
 
 export function placesGained(row: TowerRow): number | null {
-  return row.grid == null ? null : row.grid - row.position;
+  return row.grid == null || row.status === "OUT" ? null : row.grid - row.position;
 }
 
 export function neighbours(rows: TowerRow[], driver: string) {
   const i = rows.findIndex((r) => r.driver === driver);
   if (i < 0) return { ahead: null, behind: null, self: null };
-  return { ahead: rows[i - 1] ?? null, behind: rows[i + 1] ?? null, self: rows[i] };
+  // retired cars sit at the bottom of the tower and are not on track, so they are never a neighbour
+  if (rows[i].status === "OUT") return { ahead: null, behind: null, self: rows[i] };
+  const running = (r: TowerRow | undefined) => (r && r.status !== "OUT" ? r : null);
+  return { ahead: running(rows[i - 1]), behind: running(rows[i + 1]), self: rows[i] };
 }
 
 export function focusOpacity(driver: string, focus: string | null, near: Set<string>): number {
