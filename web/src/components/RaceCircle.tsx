@@ -125,7 +125,7 @@ function drawCircle(
     ctx.fillStyle = "#fff";
     ctx.font = `${focused ? "bold " : ""}${Math.max(9, size * 0.02)}px system-ui, sans-serif`;
     let label = car.lapsDown >= 1 ? `${car.driver} -${car.lapsDown}L` : car.driver;
-    if (gap != null) label += ` ${gap}`;
+    if (gap) label += ` ${gap}`;
     const lp = angleToXY(car.angle, c, c, (car.inPit ? rPit : rRing) - size * 0.045 - (focused ? dotR * 0.5 : 0));
     ctx.fillText(label, lp.x, lp.y);
   }
