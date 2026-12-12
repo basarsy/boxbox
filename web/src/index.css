@@ -6,7 +6,6 @@ body {
 }
 
 .app { padding: 0 12px 12px; }
-.app header { margin-bottom: 8px; }
 .error { color: #ff6b6b; margin-left: 12px; }
 .viewer { display: flex; gap: 16px; align-items: flex-start; }
 .controls { display: flex; gap: 6px; align-items: center; margin: 8px 0; }

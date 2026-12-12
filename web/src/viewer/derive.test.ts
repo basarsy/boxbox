@@ -67,10 +67,15 @@ describe("tower helpers", () => {
     expect(placesGained(row("A", 3, { grid: 5 }))).toBe(2);
     expect(placesGained(row("A", 3))).toBeNull();
   });
+  it("shows no places gained for a retired driver", () => {
+    expect(placesGained(row("A", 18, { grid: 5, status: "OUT" }))).toBeNull();
+  });
   it("neighbours by tower order", () => {
-    const rows = [row("A", 1), row("B", 2), row("C", 3, { status: "OUT" })];
+    const rows = [row("A", 1), row("B", 2), row("C", 3), row("D", 4, { status: "OUT" })];
     expect(neighbours(rows, "B")).toMatchObject({ ahead: { driver: "A" }, behind: { driver: "C" }, self: { driver: "B" } });
     expect(neighbours(rows, "A").ahead).toBeNull();
+    expect(neighbours(rows, "C").behind).toBeNull(); // a retired car is not a neighbour
+    expect(neighbours(rows, "D")).toMatchObject({ ahead: null, behind: null, self: { driver: "D" } });
     expect(neighbours(rows, "Z")).toEqual({ ahead: null, behind: null, self: null });
   });
 });
