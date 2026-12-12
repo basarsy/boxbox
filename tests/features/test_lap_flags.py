@@ -94,3 +94,26 @@ def test_row_count_unchanged():
     out = flag_laps(df)
     assert len(out) == len(df)
     assert out.index.equals(df.index)
+
+
+def test_in_lap_inferred_from_next_out_lap_when_pit_records_are_missing():
+    # OpenF1 has no /pit records for early 2023, but the lap data still marks out-laps
+    rows = [
+        _row(driver="VER", lap=5),
+        _row(driver="VER", lap=6),                  # no pit record, but lap 7 is an out-lap
+        _row(driver="VER", lap=7, pit_out=True),
+        _row(driver="HAM", lap=6),                  # a different driver's out-lap must not leak
+    ]
+    out = flag_laps(pd.DataFrame(rows))
+    assert list(out["is_in_lap"]) == [False, True, False, False]
+    assert list(out["pit_in"]) == [False, True, False, False]  # build and frames read this column
+
+
+def test_in_lap_inference_needs_the_same_driver_and_consecutive_laps():
+    rows = [
+        _row(driver="VER", lap=4),
+        _row(driver="VER", lap=8, pit_out=True),    # lap 7 missing: lap 4 is not the in-lap
+        _row(driver="HAM", lap=1, pit_out=True),    # pit-lane start: no lap 0 to flag
+    ]
+    out = flag_laps(pd.DataFrame(rows))
+    assert not out["is_in_lap"].any()

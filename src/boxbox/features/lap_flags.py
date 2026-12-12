@@ -10,7 +10,7 @@ def _has_code(status: pd.Series, codes: str) -> pd.Series:
 
 
 def flag_laps(laps: pd.DataFrame, traffic_gap_s: float = 1.0) -> pd.DataFrame:
-    """Return ``laps`` plus boolean flags, ``gap_ahead_s`` and ``is_clean``.
+    """Return ``laps`` plus boolean flags (``pit_in`` also covers inferred in-laps), ``gap_ahead_s`` and ``is_clean``.
 
     ``gap_ahead_s`` is this lap's ``lap_end_t`` minus the previous car's
     ``lap_end_t`` on the same lap number (leader: inf). Laps whose
@@ -18,8 +18,14 @@ def flag_laps(laps: pd.DataFrame, traffic_gap_s: float = 1.0) -> pd.DataFrame:
     are ignored when finding the previous car for other laps.
     """
     out = laps.copy()
-    out["is_in_lap"] = out["pit_in"].fillna(False).astype(bool)
     out["is_out_lap"] = out["pit_out"].fillna(False).astype(bool)
+    # OpenF1 has no /pit records for some races (2023 rounds 1-5), but the lap data still marks
+    # out-laps: the lap before a driver's out-lap is its in-lap. Without this the layout has no
+    # pit entry and the viewer draws no pit lane.
+    keys = set(zip(out.loc[out["is_out_lap"], "driver"], out.loc[out["is_out_lap"], "lap"] - 1, strict=True))
+    before_out = pd.Series([k in keys for k in zip(out["driver"], out["lap"], strict=True)], index=out.index)
+    out["pit_in"] = out["pit_in"].fillna(False).astype(bool) | before_out
+    out["is_in_lap"] = out["pit_in"]
     out["is_lap1"] = out["lap"] == 1
     out["is_sc_vsc"] = _has_code(out["track_status"], "467")
     out["is_red"] = _has_code(out["track_status"], "5")
