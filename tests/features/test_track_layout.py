@@ -198,3 +198,27 @@ def test_stray_drs_samples_give_no_zones():
     # a handful of open samples (fraction < 0.2 in the busiest bin) is noise, not a zone
     laps = [_lap(drs_fn=lambda d, i=i: 12 if (100 <= d < 300 and i == 0) else 0) for i in range(20)]
     assert _build(_lap(), drs_laps=laps).drs_zones == []
+
+
+def test_pit_lane_within_10m_of_the_racing_line_is_detected():
+    # Montreal/Shanghai: the pit lane runs ~6-7 m beside the racing line, under the 10 m default
+    ins = [_lap(radius_fn=lambda d: R + 6 if d >= 940 else R)]
+    outs = [_lap(radius_fn=lambda d: R + 6 if d < 130 else R)]
+    lay = _build(_lap(), in_laps=ins, out_laps=outs)
+    assert abs(lay.pit_entry_m - 940) <= 5
+    assert abs(lay.pit_exit_m - 130) <= 5
+
+
+def test_pit_exit_waits_for_a_pit_lane_that_hugs_the_racing_line():
+    # Monaco: the out-lap starts 12 m out, then runs 4 m beside the line until the pit exit
+    outs = [_lap(radius_fn=lambda d: R + 12 if d < 4 else (R + 4 if d < 200 else R))]
+    lay = _build(_lap(), out_laps=outs)
+    assert abs(lay.pit_exit_m - 200) <= 5
+
+
+def test_in_laps_with_no_sample_on_the_racing_line_do_not_give_an_entry_of_zero():
+    # 2024 R8 (lap 1 red flag): most in-laps have almost no telemetry on the racing line
+    off_line = _lap(radius_fn=lambda d: R + 40)
+    good = _lap(radius_fn=lambda d: R + 40 if d >= 950 else R)
+    lay = _build(_lap(), in_laps=[off_line, off_line, good])
+    assert abs(lay.pit_entry_m - 950) <= 5
