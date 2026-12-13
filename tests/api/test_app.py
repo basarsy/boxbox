@@ -1,3 +1,4 @@
+import itertools
 import math
 
 import pandas as pd
@@ -289,7 +290,7 @@ def test_race_cache_is_an_lru_of_three(tmp_path, monkeypatch):
 def test_timeline_has_lap_starts(client):
     laps = client.get(f"{BASE}/timeline").json()["laps"]
     assert [lap["lap"] for lap in laps] == [1, 2, 3, 4, 5, 6]  # synthetic race has 6 laps
-    assert all(b["t"] > a["t"] for a, b in zip(laps, laps[1:], strict=False))
+    assert all(b["t"] > a["t"] for a, b in itertools.pairwise(laps))
 
 
 def test_tower_rows_have_grid(client):
