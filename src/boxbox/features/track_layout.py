@@ -7,7 +7,11 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-PIT_DEVIATION_M = 10.0  # pit lanes run ~15 m or more from the racing line; racing lines differ by < 6 m
+PIT_DEVIATION_M = 10.0  # most pit lanes run 10 m or more from the racing line
+# Montreal and Shanghai run the pit lane 6-7 m beside the racing line, Monaco only ~4 m along the
+# start/finish straight. Racing lines differ by ~1 m (p99 over 91 races), so a pit point that the
+# default misses is retried at this tighter threshold.
+PIT_DEVIATION_FALLBACK_M = 3.0
 PIT_MIN_RUN = 3  # consecutive off-track samples needed to call a pit lane
 DRS_OPEN_CODE = 10
 DRS_BIN_M = 5.0
@@ -100,28 +104,39 @@ def _deviation(lap: pd.DataFrame, cx: np.ndarray, cy: np.ndarray, scale: float) 
 
 def _pit_points(in_laps, out_laps, cx, cy, scale) -> tuple[float, float]:
     """Entry = start of the run of off-track samples that lasts to the end of an in-lap;
-    exit = end of the run of off-track samples at the start of an out-lap."""
-    entries, exits = [], []
-    for lap in in_laps:
-        if lap.empty:
-            continue
-        dist, dev = _deviation(lap, cx, cy, scale)
-        near = np.flatnonzero(dev <= PIT_DEVIATION_M)
-        k = (near[-1] + 1) if near.size else 0
-        if len(dist) - k >= PIT_MIN_RUN:
-            entries.append(dist[k])
-    for lap in out_laps:
-        if lap.empty:
-            continue
-        dist, dev = _deviation(lap, cx, cy, scale)
-        near = np.flatnonzero(dev <= PIT_DEVIATION_M)
-        k = near[0] if near.size else len(dist)
-        if k >= PIT_MIN_RUN and k < len(dist):
-            exits.append(dist[k])
-    return (
-        float(np.median(entries)) if entries else float("nan"),
-        float(np.median(exits)) if exits else float("nan"),
-    )
+    exit = end of the run of off-track samples at the start of an out-lap.
+
+    Each point is found at ``PIT_DEVIATION_M`` and, only if that finds nothing, retried at
+    ``PIT_DEVIATION_FALLBACK_M``.
+    """
+    ins = [_deviation(lap, cx, cy, scale) for lap in in_laps if not lap.empty]
+    outs = [_deviation(lap, cx, cy, scale) for lap in out_laps if not lap.empty]
+    entry = exit_ = float("nan")
+    for threshold in (PIT_DEVIATION_M, PIT_DEVIATION_FALLBACK_M):
+        if np.isnan(entry):
+            entry = _median_or_nan(_entry_m(d, dev, threshold) for d, dev in ins)
+        if np.isnan(exit_):
+            exit_ = _median_or_nan(_exit_m(d, dev, threshold) for d, dev in outs)
+    return entry, exit_
+
+
+def _entry_m(dist: np.ndarray, dev: np.ndarray, threshold: float) -> float | None:
+    near = np.flatnonzero(dev <= threshold)
+    if not near.size:  # never on the racing line, so there is no point where it left it
+        return None
+    k = near[-1] + 1
+    return float(dist[k]) if len(dist) - k >= PIT_MIN_RUN else None
+
+
+def _exit_m(dist: np.ndarray, dev: np.ndarray, threshold: float) -> float | None:
+    near = np.flatnonzero(dev <= threshold)
+    k = near[0] if near.size else len(dist)
+    return float(dist[k]) if PIT_MIN_RUN <= k < len(dist) else None
+
+
+def _median_or_nan(values) -> float:
+    found = [v for v in values if v is not None]
+    return float(np.median(found)) if found else float("nan")
 
 
 def _drs_zones(drs_laps: list[pd.DataFrame], length: float) -> list[tuple[float, float]]:
