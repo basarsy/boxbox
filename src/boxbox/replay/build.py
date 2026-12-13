@@ -3,6 +3,7 @@
 import pandas as pd
 
 from boxbox.data import store
+from boxbox.data.quality import check_telemetry
 from boxbox.data.store import RaceKey
 from boxbox.features.circle import reference_laps_by_lap
 from boxbox.features.lap_flags import flag_laps
@@ -26,6 +27,7 @@ def build_race(key: RaceKey) -> None:
     results = store.read_table(key, "results")
     corners = store.read_table(key, "corners")
     quali_ref = store.read_table(key, "quali_ref")
+    check_telemetry(tel)  # before anything is deleted or written: a defective race must not be built
 
     # frames is written last; drop the old one first so a failed rebuild cannot serve a mixed set
     (store.race_dir(key) / "frames.parquet").unlink(missing_ok=True)

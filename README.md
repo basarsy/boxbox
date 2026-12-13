@@ -54,6 +54,20 @@ interruption (or a failed race, which is printed as `SKIP season/round: reason` 
 `meta.json`) re-running the same command carries on with what is missing. Use `--force` to re-ingest a
 race from the cache after a transform change. Record the final `SKIP` list here once the backfill has run.
 
+### Data quality
+
+Some OpenF1 races are broken at the source. `ingest` and `build` refuse a race whose location feed froze
+while the cars were still moving (more than 10 % of samples above 100 km/h with an unchanged position),
+printing `SKIP season/round: DefectiveTelemetry: ...`. Details, evidence and how to investigate a
+suspect race: [docs/data-quality.md](docs/data-quality.md). How the pit lane is detected and why its
+thresholds are what they are: [docs/pit-lane-detection.md](docs/pit-lane-detection.md).
+
+Known skipped races (91 of 92 ingested races are kept):
+
+| Race | Reason |
+|---|---|
+| 2026 round 13 (Hungarian GP) | Location feed dead from about 22 minutes in, speed channel degraded from about lap 10. |
+
 Races ingested and checked so far: 2024 round 1 (Bahrain, dry), 2024 round 21 (Sao Paulo, wet with a
 red flag) and 2026 round 1 (Australia, 2026 regulations). The `network` tests
 (`uv run pytest -m network`) use `data/openf1_cache`, so they are fast after the first run.

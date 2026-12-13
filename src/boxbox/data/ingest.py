@@ -5,6 +5,7 @@ import pandas as pd
 
 from boxbox.data import store
 from boxbox.data.openf1 import OpenF1Client, find_session
+from boxbox.data.quality import check_telemetry
 from boxbox.data.store import RaceKey
 from boxbox.data.transform import (
     corners_frame,
@@ -105,6 +106,7 @@ def ingest_race(key: RaceKey, force: bool = False, client: OpenF1Client | None =
             loc = _window(client, "location", sk, n, start, end)
             tel_parts.append(telemetry_frame(car, loc, laps_df, code, t0))
         tel = pd.concat(tel_parts, ignore_index=True)
+        check_telemetry(tel)  # a defective race is skipped, so nothing is stored and it is retried
         warn_missing_telemetry(key, laps_df, tel)
 
         # corners: project MultiViewer corner positions onto the fastest clean race lap's path
@@ -161,6 +163,6 @@ def ingest_seasons(seasons: list[int], force: bool = False, client: OpenF1Client
                 if ingest_race(RaceKey(season, rnd), force=force, client=client):
                     print(f"OK {season}/{rnd}")
                 else:
-                    print(f"SKIP {season}/{rnd}: session unavailable")
+                    print(f"SKIP {season}/{rnd}: not ingested, see the warning above")
             except Exception as e:  # noqa: BLE001 - any failure aborts the race so it is retried
                 print(f"SKIP {season}/{rnd}: {e}")
