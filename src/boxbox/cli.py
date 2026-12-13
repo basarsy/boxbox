@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> None:
         if args.round is not None:
             for s in seasons:
                 ok = ingest_race(RaceKey(s, args.round), force=args.force)
-                print(f"OK {s}/{args.round}" if ok else f"SKIP {s}/{args.round}: session unavailable")
+                print(f"OK {s}/{args.round}" if ok else f"SKIP {s}/{args.round}: not ingested, see the warning above")
         else:
             ingest_seasons(seasons, force=args.force)
     elif args.cmd == "build":
