@@ -72,6 +72,16 @@ Races ingested and checked so far: 2024 round 1 (Bahrain, dry), 2024 round 21 (S
 red flag) and 2026 round 1 (Australia, 2026 regulations). The `network` tests
 (`uv run pytest -m network`) use `data/openf1_cache`, so they are fast after the first run.
 
+## Models (Phase 2, in progress)
+
+The lap-time / tyre-degradation model, its walk-forward evaluation and the baselines it must beat live in
+`src/boxbox/models/`. What it scores, what it cannot do yet and what was tried:
+[docs/laptime-model.md](docs/laptime-model.md). Design: [docs/specs/2026-12-13-laptime-model-design.md](docs/specs/2026-12-13-laptime-model-design.md).
+
+```bash
+uv run python -m boxbox.models.report --mode fixed   # about 3.5 min
+```
+
 ## Viewer
 
 ```bash
