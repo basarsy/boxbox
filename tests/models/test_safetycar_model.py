@@ -76,7 +76,7 @@ def test_unseen_track_uses_exp_half_tau_sq(fitted):
     m, _ = fitted
     seen = m.hazard("2022_2025", "T00", 20, False, False)
     new = m.hazard("2022_2025", "NEW", 20, False, False)
-    lam = lambda p, k: -np.log(p["none"]) * p[k] / (1 - p["none"])  # noqa: E731
+    lam = lambda p, k: -np.log(p["none"]) * p[k] / (1 - p["none"])
     pooled_sc = np.exp(m.coef["a_sc"])
     assert lam(new, "sc") == pytest.approx(pooled_sc * np.exp(m.tau**2 / 2), rel=1e-9)
     assert lam(seen, "sc") == pytest.approx(pooled_sc * np.exp(m.track_effect["T00"]), rel=1e-9)
