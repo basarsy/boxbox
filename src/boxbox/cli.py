@@ -1,7 +1,7 @@
 import argparse
 import logging
 
-from boxbox.data.ingest import ingest_race, ingest_seasons
+from boxbox.data.ingest import ingest_race, ingest_seasons, refresh_track_status
 from boxbox.data.store import RaceKey, list_races
 from boxbox.replay.build import build_race
 
@@ -25,6 +25,8 @@ def main(argv: list[str] | None = None) -> None:
     bld.add_argument("--season", type=int, default=None)
     bld.add_argument("--round", type=int, default=None)
     bld.add_argument("--all", action="store_true", help="build every ingested race")
+    ref = sub.add_parser("refresh-status", help="re-read race control for stored races and rebuild track status")
+    ref.add_argument("--season", required=True, help="e.g. 2026 or 2023-2026")
     sub.add_parser("serve", help="serve the replay API on 127.0.0.1:8000")
     args = p.parse_args(argv)
     if args.cmd == "ingest":
@@ -53,6 +55,14 @@ def main(argv: list[str] | None = None) -> None:
             print(f"BUILT {key.season}/{key.round}")
         if skipped:
             raise SystemExit(1)
+    elif args.cmd == "refresh-status":
+        seasons = set(_seasons(args.season))
+        for key in [k for k in list_races() if k.season in seasons]:
+            if refresh_track_status(key):
+                build_race(key)
+                print(f"CHANGED {key.season}/{key.round}")
+            else:
+                print(f"UNCHANGED {key.season}/{key.round}")
     elif args.cmd == "serve":
         import uvicorn
 

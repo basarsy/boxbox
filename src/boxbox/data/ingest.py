@@ -8,6 +8,7 @@ from boxbox.data.openf1 import OpenF1Client, find_session
 from boxbox.data.quality import check_telemetry
 from boxbox.data.store import RaceKey
 from boxbox.data.transform import (
+    _status_during,
     corners_frame,
     lap_trace,
     laps_frame,
@@ -59,6 +60,31 @@ def warn_missing_telemetry(key: RaceKey, laps_df: pd.DataFrame, tel: pd.DataFram
     for code in sorted(set(timed["driver"]) - have):
         log.warning("no location telemetry for %s in %s/%s; the car will not appear in the replay",
                     code, key.season, key.round)
+
+
+def refresh_track_status(key: RaceKey, client: OpenF1Client | None = None) -> bool:
+    """Rebuild a stored race's track status from fresh race-control messages, without re-downloading telemetry.
+
+    Rewrites track_status, race_control and the laps table's per-lap status codes; returns whether anything
+    changed. Run `boxbox build` for the race afterwards so laps_flagged and the replay pick it up.
+    """
+    client = client or OpenF1Client()
+    race = find_session(client, key, "Race")
+    if race is None:
+        raise LookupError(f"race session for {key.season}/{key.round} not found")
+    t0 = datetime.fromisoformat(race["date_start"])
+    rc = client.get("race_control", {"session_key": race["session_key"]})
+    ts = track_status_frame(rc, t0)
+    laps = store.read_table(key, "laps")
+    codes = [_status_during(ts, s, e) for s, e in zip(laps["lap_start_t"], laps["lap_end_t"], strict=True)]
+    old = store.read_table(key, "track_status")
+    if old["code"].astype(str).tolist() == ts["code"].tolist() and laps["track_status"].tolist() == codes:
+        return False
+    laps["track_status"] = codes
+    store.write_table(key, "laps", laps)
+    store.write_table(key, "track_status", ts)
+    store.write_table(key, "race_control", race_control_frame(rc, t0))
+    return True
 
 
 def ingest_race(key: RaceKey, force: bool = False, client: OpenF1Client | None = None) -> RaceKey | None:
