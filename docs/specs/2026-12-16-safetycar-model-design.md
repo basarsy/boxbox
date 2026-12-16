@@ -132,7 +132,8 @@ training races:
 
 **Simulator contract.** The simulator calls the model with:
 
-- `hazard(era, track, lap, laps_since_last_period_end, wet)` → probabilities for none / sc / vsc / red;
+- `hazard(era, track, lap, restart, wet)` → probabilities for none / sc / vsc / red. Here `restart` is
+  True when the lap is 1-3 laps after the last period's end lap; the simulator computes it from its own state.
 - `sample_duration(kind, rng)`;
 - `escalates(kind, rng)`.
 

@@ -39,11 +39,13 @@ the track status, in every lap's status codes and in the replay.
 - Periods less than 5 s apart form a **chain**. Only the first period of a chain is a new event; the rest are
   escalations.
 - A lap is **at risk** if no period is running at the leader's lap start, or a new chain starts on it.
+- Nothing from the chequered flag on counts. Australia 2023 shows a red flag after the finish (track closed).
+  The first run counted it as a race event; the final review caught it, and it is fixed.
 
 Counts over the 91 races:
 
-- 5 218 at-risk laps.
-- 119 new events: 55 SC, 59 VSC, 5 red.
+- 5 214 at-risk laps.
+- 118 new events: 55 SC, 59 VSC, 4 red.
 - 10 escalations: 5 SC → red, 4 VSC → SC, 1 VSC → red.
 
 ## The model
@@ -68,12 +70,12 @@ log λ_k = a_k + d_k·[2026] + b_k·[L = 1] + g·[L ∈ {2,3}] + r·[1-3 laps af
 |---|---|
 | Lap 1, SC | 13.3 |
 | Lap 1, VSC | 1.9 |
-| Laps 2-3 | 1.99 |
+| Laps 2-3 | 1.98 |
 | Restart window | 1.47 |
-| Wet (any car on inters or wets) | 2.26 |
-| 2026, VSC | 3.39 |
+| Wet (any car on inters or wets) | 2.25 |
+| 2026, VSC | 3.38 |
 | 2026, SC | 0.93 |
-| Lap 1, red | 9.7 |
+| Lap 1, red | 10.6 |
 
 Other fitted values from the same fit:
 
@@ -87,28 +89,35 @@ Other fitted values from the same fit:
 Walk-forward: one fit per test race, trained only on earlier races. Every at-risk lap is scored one step ahead.
 Log loss is per at-risk lap over the outcomes none / SC / VSC / red; lower is better.
 
+- B1 and B2 add 5 laps at the B0 rate to each of their cells, so a kind never seen in a cell (e.g. a VSC on
+  lap 1) does not get probability 0 and infinite log loss.
+- Numbers are from run 2, after the post-finish red flag fix. Run 1 differed by at most 0.0005 per lap, with the
+  same ordering.
+
 | Set | Model | B1 (lap-1 split) | B0 (constant) | B2 (per track) |
 |---|---|---|---|---|
-| **Test 2025 R17-24** (8 events) | **0.0932** | 0.0979 | 0.1021 | 0.1062 |
-| **Test 2026 R14-25** (20 events) | **0.1573** | 0.1600 | 0.1570 | 0.1718 |
-| Dev 2025 R9-16 | **0.1327** | 0.1352 | 0.1436 | 0.1616 |
-| Extra 2024 R1-2025 R16 (40 races) | **0.1075** | 0.1085 | 0.1142 | 0.1300 |
+| **Test 2025 R17-24** (8 events) | **0.0929** | 0.0976 | 0.1019 | 0.1062 |
+| **Test 2026 R14-25** (20 events) | **0.1571** | 0.1597 | 0.1568 | 0.1717 |
+| Dev 2025 R9-16 | **0.1329** | 0.1348 | 0.1439 | 0.1622 |
+| Extra 2024 R1-2025 R16 (40 races) | **0.1077** | 0.1085 | 0.1144 | 0.1301 |
 
 **Race-block bootstrap**, model − B1, mean per-lap log loss with 90 % interval:
 
 | Set | Difference | 90 % interval |
 |---|---|---|
 | Test 2025 | −0.0047 | [−0.0105, +0.0004] |
-| Test 2026 | −0.0027 | [−0.0109, +0.0060] |
-| Extra fold | −0.0011 | [−0.0048, +0.0023] |
+| Test 2026 | −0.0027 | [−0.0109, +0.0059] |
+| Extra fold | −0.0008 | [−0.0046, +0.0028] |
 
 - The model has the lowest log loss on every set except 2026, where B0 ties it (+0.0003).
 - Every interval for model − B1 contains zero. **The test sets are too small to prove the model is better
   than B1**; they show it is not worse.
-- Against B0 the model is significantly better on 2025 and on the extra fold. Against B2 it is better
-  everywhere.
+- Against B0 the model is significantly better on 2025 and on the extra fold. Against B2 it is better on
+  every point estimate; the 2026 interval against B2 contains 0 ([−0.033, +0.001]).
+- **Brier score** tells the same story, except in 2026, where the model (0.0590) equals B1 and is slightly
+  worse than B0 (0.0581).
 - **Fixed-cutoff mode**, one fit on everything before each test set, gives the same picture: 0.0932 against
-  B1's 0.0979 on 2025, and 0.1570 against 0.1606 on 2026.
+  B1's 0.0976 on 2025, and 0.1568 against 0.1603 on 2026.
 
 **Counts:** expected against observed, with the model's 90 % interval.
 
@@ -124,9 +133,9 @@ The baselines expected about 7 VSCs in 2026 R14-25, against 13 observed, which i
 
 | Gate | Result |
 |---|---|
-| 1. Walk-forward log loss ≤ B1 on both test sets | **Met** on point estimates (0.0932 vs 0.0979; 0.1573 vs 0.1600). The bootstrap intervals contain 0. |
+| 1. Walk-forward log loss ≤ B1 on both test sets | **Met** on point estimates (0.0929 vs 0.0976; 0.1571 vs 0.1597). The bootstrap intervals contain 0. |
 | 2. Observed SC and VSC counts inside the model's 90 % interval | **Met** for SC and VSC on both test sets. |
-| 3. Lap 1, laps 2-3, restart, wet > 1; 2026 VSC > 1 | **Met** (13.3 / 1.99 / 1.47 / 2.26 / 3.39). |
+| 3. Lap 1, laps 2-3, restart, wet > 1; 2026 VSC > 1 | **Met** (13.3 / 1.98 / 1.47 / 2.25 / 3.38). |
 | 4. `to_dict` / `from_dict` round trip | **Met** (test). |
 
 ## Findings
@@ -138,7 +147,7 @@ The baselines expected about 7 VSCs in 2026 R14-25, against 13 observed, which i
    - The count of earlier incidents adds nothing beyond that window.
 2. **2026 changed VSC use, not SC use.** VSC rates are 3.4× the 2023-2025 level; SC rates are unchanged (0.93).
    The extra VSCs are short (median 117 s).
-3. **Wet laps double the rate** (2.26×).
+3. **Wet laps double the rate** (2.25×).
 4. **Track matters a little.** τ = 0.2 is about ±20 % between typical tracks. A per-track rate alone (B2) is
    worse than ignoring track: about 4.6 events per track is far too few to estimate a track's own rate.
 5. **Race phase after lap 3 is flat** within noise, so it is not modelled.
@@ -156,6 +165,6 @@ The baselines expected about 7 VSCs in 2026 R14-25, against 13 observed, which i
   0.1-0.3 against realised spreads of 0.22-0.31.
 - **Escalation and duration tables are pooled over eras.** The evidence showed no era difference, but there are
   only 13 SCs in 2026 so far.
-- **Red flags are rare** (5 direct events, 6 escalations). Their rate is a rough guide only.
+- **Red flags are rare** (4 direct events, 6 escalations). Their rate is a rough guide only.
 - **Causes are not modelled** (crash vs debris vs weather), nor the link to car retirements, which the
   simulator's DNF hazard handles separately.

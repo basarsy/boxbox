@@ -3,6 +3,7 @@
 A *period* is a run of track status 4 (SC), 6/7 (VSC) or 5 (red). Periods less than ``CHAIN_GAP_S`` apart form a
 *chain* (VSC -> SC, SC -> red, red -> restart SC): only the first one is a new event, the rest are escalations.
 An *at-risk lap* is a leader lap at whose start no period is running (or on which a new chain starts).
+Everything from the chequered flag on is ignored (Australia 2023 shows a red flag after the finish).
 """
 
 import numpy as np
@@ -29,8 +30,14 @@ def _lap_at(starts: pd.Series, t: float) -> int:
     return int(starts.index[max(i, 0)])
 
 
-def periods(status: pd.DataFrame, laps: pd.DataFrame) -> pd.DataFrame:
-    """SC / VSC / red periods of one race with their leader laps and chains."""
+def finish_time(race_control: pd.DataFrame) -> float | None:
+    """Time of the first chequered flag in the stored race-control table, or None."""
+    hit = race_control.loc[race_control["text"].astype(str).str.upper().str.contains("CHEQUERED FLAG"), "t"]
+    return float(hit.min()) if len(hit) else None
+
+
+def periods(status: pd.DataFrame, laps: pd.DataFrame, finish_t: float | None = None) -> pd.DataFrame:
+    """SC / VSC / red periods of one race with their leader laps and chains; none starting at or after ``finish_t``."""
     starts = _leader_starts(laps)
     n_laps = int(laps["lap"].max())
     ts = status.sort_values("t", kind="stable")
@@ -47,7 +54,7 @@ def periods(status: pd.DataFrame, laps: pd.DataFrame) -> pd.DataFrame:
         cur = kind
     rows, chain, prev_t1 = [], -1, np.nan
     for kind, t0, t1 in runs:
-        if t0 < 0:
+        if t0 < 0 or (finish_t is not None and t0 >= finish_t):
             continue
         new_chain = not (np.isfinite(prev_t1) and t0 - prev_t1 < CHAIN_GAP_S)
         chain += new_chain
@@ -58,9 +65,10 @@ def periods(status: pd.DataFrame, laps: pd.DataFrame) -> pd.DataFrame:
     return out.astype({"lap0": int, "lap1": int, "chain": int, "first": bool})
 
 
-def risk_laps(status: pd.DataFrame, laps: pd.DataFrame) -> pd.DataFrame:
-    """One row per at-risk leader lap: ``lap``, ``wet``, ``restart`` and ``y`` (the kind of a new chain, or "none")."""
-    per = periods(status, laps)
+def risk_laps(status: pd.DataFrame, laps: pd.DataFrame, finish_t: float | None = None) -> pd.DataFrame:
+    """One row per at-risk leader lap: ``lap``, ``wet``, ``restart`` and ``y`` (the kind of a new chain, or "none").
+    Leader laps starting at or after ``finish_t`` are not racing laps."""
+    per = periods(status, laps, finish_t)
     starts = _leader_starts(laps)
     n_laps = int(laps["lap"].max())
     chain_end = per.groupby("chain")["lap1"].max() if len(per) else pd.Series(dtype=int)
@@ -70,6 +78,8 @@ def risk_laps(status: pd.DataFrame, laps: pd.DataFrame) -> pd.DataFrame:
     for lap in range(1, n_laps + 1):
         new = first[first["lap0"] == lap]
         s = starts.get(lap, np.nan)
+        if finish_t is not None and np.isfinite(s) and s >= finish_t:
+            continue
         if np.isfinite(s):
             running = bool(((per["t0"] <= s) & ((per["t1"] > s) | per["t1"].isna())).any())
         else:
@@ -93,10 +103,11 @@ def event_tables(races: list[RaceKey]) -> tuple[pd.DataFrame, pd.DataFrame]:
     for k, track in zip(races, tracks, strict=True):
         laps = read_table(k, "laps_flagged")
         status = read_table(k, "track_status")
+        fin = finish_time(read_table(k, "race_control"))
         info = {"race": race_id(k), "season": k.season, "round": k.round, "track": track,
                 "era": laps["era"].iloc[0]}
-        r = risk_laps(status, laps).assign(**info, n_laps=int(laps["lap"].max()))
-        p = periods(status, laps).assign(**info)
+        r = risk_laps(status, laps, fin).assign(**info, n_laps=int(laps["lap"].max()))
+        p = periods(status, laps, fin).assign(**info)
         p["chain"] = p["race"] + ":" + p["chain"].astype(str)
         risks.append(r)
         pers.append(p)

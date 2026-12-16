@@ -90,3 +90,13 @@ def test_race_without_periods():
     assert r["lap"].tolist() == list(range(1, N_LAPS + 1))
     assert (r["y"] == "none").all()
     assert not r["restart"].any()
+
+
+def test_periods_after_the_chequered_flag_are_ignored():
+    # Australia 2023: RED FLAG shown after the chequered flag (track closed after the race)
+    st = status((450, "4"), (750, "1"), (1950, "5"))
+    p = periods(st, laps(), finish_t=1900.0)
+    assert p["kind"].tolist() == ["sc"]
+    r = risk_laps(st, laps(), finish_t=1900.0)
+    assert (r["y"] != "red").all()
+    assert r["lap"].max() == 19  # lap 20 starts at 1900 s, at the flag: not a racing lap
