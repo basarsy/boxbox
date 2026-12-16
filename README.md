@@ -82,6 +82,13 @@ The lap-time / tyre-degradation model, its walk-forward evaluation and the basel
 uv run python -m boxbox.models.report --mode fixed   # about 3.5 min
 ```
 
+The pit-loss model (time a stop costs per track and track status, with in-race calibration):
+[docs/pitloss-model.md](docs/pitloss-model.md). Design: [docs/specs/2026-12-16-pitloss-model-design.md](docs/specs/2026-12-16-pitloss-model-design.md).
+
+```bash
+uv run python -m boxbox.models.pitloss_report --mode walk   # about 3 min
+```
+
 ## Viewer
 
 ```bash

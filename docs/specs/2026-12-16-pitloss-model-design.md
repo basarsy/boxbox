@@ -1,6 +1,7 @@
 # Phase 2, step 2: pit-loss model — design
 
-Status: proposed 2026-12-16. Implements spec §6.1 model 2: "Per-track distribution of total time lost for a stop
+Status: implemented 2026-12-16, gate partly met. Outcome, deviations (transition stops, leave-one-out prior sd)
+and findings: [../pitloss-model.md](../pitloss-model.md). The proposal below is unchanged. Implements spec §6.1 model 2: "Per-track distribution of total time lost for a stop
 (pit lane + stationary), and separately under SC/VSC."
 
 ## Intent
