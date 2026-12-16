@@ -140,3 +140,40 @@ def test_fit_without_any_sc_or_vsc_stops_falls_back_to_green():
     m = PitLossModel().fit(d[d["status"] == "green"])
     assert m.ratio("sc") == 1.0
     assert np.isfinite(m.quantiles("T1", "2026", "sc", np.array([0.5]))).all()
+
+
+def jumpy_stops(seed=9, n_tracks=40, visits=4, p_jump=0.04, jump=6.0, stop_noise=1.5):
+    """Like the real data: race levels stay within ~1 s of the track's level, but a rare visit jumps by
+    +-``jump`` (a pit-lane speed-limit change), and single stops are noisy (Laplace scale ``stop_noise``)."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for j in range(n_tracks):
+        for v in range(visits):
+            level = 18.0 + 0.4 * j + 0.8 * rng.standard_normal()
+            if rng.random() < p_jump:
+                level += jump * rng.choice([-1.0, 1.0])
+            for i, x in enumerate(level + rng.laplace(0, stop_noise, 15)):
+                rows.append({"race": f"J{j:02d}{v}", "season": 2022 + v, "round": j, "track": f"K{j:02d}",
+                             "era": "2022_2025", "driver": f"D{i}", "lap": 10 + i, "status": "green",
+                             "loss_s": float(x), "reason": "ok"})
+    return pd.DataFrame(rows)
+
+
+def test_level_prior_gets_a_wide_component_when_race_levels_jump():
+    m = PitLossModel().fit(jumpy_stops())
+    w, sd = m.level_mix["w"], m.level_mix["sd"]
+    assert len(w) == 2 and sum(w) == pytest.approx(1.0)
+    assert 0.01 <= w[1] <= 0.2
+    assert sd[1] > 2.0 * sd[0]  # a distinct wide part; with ~6 jumps in 160 races EM blurs its exact size
+
+
+def test_calibration_adopts_a_changed_level_quickly():
+    m = PitLossModel().fit(jumpy_stops())
+    prior = m.location("K05", "2022_2025", "green")[0]
+    m.calibrate(pd.DataFrame({"status": ["green"] * 6, "loss_s": [prior - 6.0] * 6}))
+    assert m.location("K05", "2022_2025", "green")[0] == pytest.approx(prior - 6.0, abs=1.5)
+
+
+def test_level_mixture_can_be_switched_off():
+    m = PitLossModel(level_mixture=False).fit(jumpy_stops())
+    assert m.level_mix == {"w": [1.0], "sd": [pytest.approx(m.tau)]}
