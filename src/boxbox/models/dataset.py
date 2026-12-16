@@ -17,16 +17,23 @@ def race_id(key: RaceKey) -> str:
 SAME_CIRCUIT_M = 300.0  # surveyed lap length of one circuit varies by tens of metres between years; a new circuit by hundreds
 
 
+# Grand Prix names that were reused for a circuit that already had another name. "Barcelona Grand Prix" (2026) is
+# Catalunya, the "Spanish Grand Prix" until 2025. Lap length still decides: an alias on a different circuit splits.
+NAME_ALIASES = {"Barcelona Grand Prix": "Spanish Grand Prix"}
+
+
 def assign_tracks(entries: list[tuple[str, float | None]]) -> list[str]:
     """Track id per ``(grand prix name, lap length in m)``, in the order given.
 
     "Spanish Grand Prix" was Barcelona until 2025 and a different circuit in 2026, so the name alone would give one
     track two layouts. Within a name, a lap length within ``SAME_CIRCUIT_M`` of an earlier circuit's mean is that
     circuit; otherwise it is a new one, named ``"<name> #2"`` and so on. Unknown lengths keep the plain name.
+    Names in ``NAME_ALIASES`` are replaced first.
     """
     clusters: dict[str, list[list[float]]] = {}
     out = []
     for name, length in entries:
+        name = NAME_ALIASES.get(name, name)
         if length is None or not np.isfinite(length):
             out.append(name)
             continue
