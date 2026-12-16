@@ -1,6 +1,6 @@
 # Phase 2, step 4: safety car / VSC model — design
 
-Status: proposed 2026-12-16. Implements spec §6.1 model 4: "Per-lap hazard of SC, VSC, and red flag by track,
+Status: implemented 2026-12-16, all four gates met (point estimates; bootstrap intervals vs B1 contain 0). Outcome: [../safetycar-model.md](../safetycar-model.md). Implements spec §6.1 model 4: "Per-lap hazard of SC, VSC, and red flag by track,
 lap, weather and incidents so far, plus a duration distribution."
 
 ## Intent

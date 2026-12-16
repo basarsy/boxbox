@@ -23,9 +23,9 @@ current state.
 | # | Model (spec §6.1) | Status | Current version | Gate | Write-up |
 |---|---|---|---|---|---|
 | 1 | Lap time / tyre degradation | Merged (#7-#9) | v1.2 | 4 of 5 met. Not met: SOFT wears faster than HARD. The 2026 win over B1 is narrow. | [laptime-model.md](laptime-model.md) |
-| 2 | Pit loss | In review | v1.1 | 3 of 4 met. Gate 1 (green accuracy ≤ B1) is a statistical tie. SC not usable yet. | [pitloss-model.md](pitloss-model.md) |
+| 2 | Pit loss | Merged (#10); v1.2 in review | v1.2 | 2 of 4 met. Gate 1 (green accuracy ≤ B1) is a statistical tie; gate 2 coverage now just outside (0.843 / 0.837). SC not usable yet. | [pitloss-model.md](pitloss-model.md) |
 | 3 | Overtaking | Not started | | | |
-| 4 | Safety car / VSC | Not started | | | |
+| 4 | Safety car / VSC | In review | v1 | 4 of 4 met on point estimates; vs B1 inside the noise | [safetycar-model.md](safetycar-model.md) |
 | 5 | Rival pit policy | Not started | | | |
 | 6 | Weather (forecast noise) | Not started | | | |
 
@@ -100,6 +100,8 @@ status (green / VSC / SC). It updates from the stops already made in the race. C
 | tried, not kept | 2026-12-16 | Two-normal race-level prior (EM), so that a track's level can jump. | Pit-lane rule changes (Zandvoort 2025 −6 s). | No-op on the non-test folds. Worse on the test sets (2025 MAE 2.783 → 2.919). Reverted; disclosed. |
 | **v1.1** | 2026-12-16, this PR | In-race calibration starts at 3 known green stops (as B1). | Found in review: Las Vegas 2025's first two known stops (31.7 s and a 71.7 s slow stop) moved the level by 7 s. Rule chosen on the non-test folds, where it is neutral. | Run 2 (not blind): 2025 in-race 2.647 / 2.211 vs B1 2.677 / 2.217, coverage 0.850. 2026: 3.313 / 2.691 vs 3.278 / 2.743, coverage 0.864. A race-block bootstrap shows accuracy is a statistical tie with B1. The model's intervals are better calibrated (B1 cov50 0.37). |
 
+| **v1.2** | 2026-12-16, this PR | Data fix: 2026 VSCs had been stored as green ("VSC DEPLOYED" wording). Plus a new `mixed` stop reason: entered under green, but an SC/VSC ran during the in- or out-lap. Never trained on. | 2026 VSC stops had counted as green. The mislabelled VSC had hidden green stops that met a VSC as "transitions"; unmasked, 30 had distorted losses (mean 47 s vs 28 s). | Walk, in-race, green. 2025: 2.389 / 1.972 vs B1 2.425 / 1.978, cov90 0.843. 2026: 3.211 / 2.612 vs B1 3.190 / 2.663, cov90 0.837. Dev: 2.553 / 2.183 vs B1 2.648 / 2.264. 2024 R13-24: 2.629 / 2.196 vs B1 2.701 / 2.262. Still a tie with B1; coverage now just outside the gate band on both test sets (inside on dev 0.879 and 2024 0.894). Not re-tuned. |
+
 **Open:**
 
 - The SC loss measure includes safety-car bunching (every method is 14-21 s off). It needs a different
@@ -109,7 +111,42 @@ status (green / VSC / SC). It updates from the stops already made in the race. C
 
 ---
 
-## 3-6. Not started
+## 4. Safety car / VSC
 
-Each gets its own short design in `docs/specs/` first, then a section here. Order is to be decided after pit loss
-lands. The simulator needs SC/VSC (model 4) and rival pit policy (model 5) most.
+**What it predicts:** for every lap with no period running, the chance that an SC, a VSC or a red flag starts.
+It also predicts how long a period lasts (SC in laps, VSC and red in seconds) and whether it escalates (VSC to
+SC, SC to red). Code: `src/boxbox/models/safetycar.py`, `safetycar_eval.py`.
+
+**Gate:**
+
+- Walk-forward log loss per at-risk lap ≤ B1 on both test sets
+- Observed SC and VSC counts inside the 90 % interval
+- Lap 1, laps 2-3, restart, wet and the 2026 VSC effect all > 1
+- Export round trip
+
+**Baselines:**
+
+- B0: a constant rate.
+- B1: B0 split into lap 1 and other laps.
+- B2: each track's own rate.
+
+### Iterations
+
+| Version | Date / PR | What changed from the last version | Why | Effect |
+|---|---|---|---|---|
+| v0 (data) | 2026-12-16, this PR | Fixed the 2026 VSC wording ("VSC DEPLOYED"). Added `boxbox refresh-status` to rebuild track status without re-downloading. | 2026 had 0 VSCs in the store against 27 in race control. | 15 races rebuilt; 2023-2025 dry run identical. 59 VSCs instead of 32. |
+| v0 (evidence) | 2026-12-16 | Factors chosen from non-test races only: lap 1, laps 2-3, restart window, wet, era per kind, shrunk track effect. | A first look used all races, test included; each factor was re-checked on the 71 non-test races (p 0.003-0.043). "Incidents so far" and race phase show no effect and are left out. | |
+| **v1** | 2026-12-16, this PR | Penalised Poisson hazards (SC, VSC shared terms; red separate), empirical-Bayes track effect, pooled duration and escalation tables. No settings tuned. | Spec §6.1 model 4. | Walk log loss, 2025: **0.0932** vs B1 0.0979 (B0 0.1021). 2026: **0.1573** vs B1 0.1600 (B0 0.1570). Bootstrap model−B1: [−0.0105, +0.0004] and [−0.0109, +0.0060]. Counts inside the 90 % intervals: 2025 SC 3 (exp 4.6), VSC 5 (exp 3.2); 2026 SC 7 (exp 7.3), VSC 13 (exp 16.8). The baselines miss the 2026 VSC level. Multipliers: lap-1 SC 13.3, laps 2-3 1.99, restart 1.47, wet 2.26, 2026 VSC 3.39; τ 0.2. |
+
+**Open:**
+
+- The test sets are small, so the win over B1 is consistent but not significant.
+- The count intervals ignore parameter uncertainty.
+- Red flags are rare.
+
+---
+
+## 3, 5, 6. Not started
+
+Each gets its own short design in `docs/specs/` first, then a section here. Rival pit policy (model 5) is next:
+the simulator needs it to move the other 19 cars.

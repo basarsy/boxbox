@@ -55,6 +55,7 @@ def main(argv: list[str] | None = None) -> None:
             lo_hi = {k: (round(float(np.exp(c[k].min())), 2), round(float(np.exp(c[k].max())), 2))
                      for k in ("b_sc", "g", "r", "w", "d_vsc")}
             print("multiplier range over fits:", lo_hi, "tau range", (c["tau"].min(), c["tau"].max()))
+        res.attrs.clear()  # pandas compares attrs on concat; the coefficient tables are printed above
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"safetycar-{args.mode}.csv"
     pd.concat(frames).to_csv(path, index=False)

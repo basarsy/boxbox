@@ -92,6 +92,16 @@ The pit-loss model (time a stop costs per track and track status, with in-race c
 uv run python -m boxbox.models.pitloss_report --mode walk   # about 3 min
 ```
 
+The safety car / VSC model (per-lap chance of an SC, VSC or red flag, durations, escalation):
+[docs/safetycar-model.md](docs/safetycar-model.md). Design: [docs/specs/2026-12-16-safetycar-model-design.md](docs/specs/2026-12-16-safetycar-model-design.md).
+
+```bash
+uv run python -m boxbox.models.safetycar_report --mode walk   # about 2 min
+```
+
+After upgrading from a store ingested before this fix, run `uv run boxbox refresh-status --season 2026` once:
+2026 VSC periods used to be stored as green.
+
 ## Viewer
 
 ```bash
