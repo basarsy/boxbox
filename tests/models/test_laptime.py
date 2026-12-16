@@ -82,7 +82,11 @@ def test_sigma_is_positive_and_intervals_are_roughly_calibrated(fitted):
     test = synth(n_races=1, seed=7, race0=60)
     cal, score = test[(test.lap <= 11) & test.usable], test[(test.lap > 11) & test.usable]
     fitted.calibrate(cal)
-    mu, sigma = fitted.predict(score)
+    old, fitted.level_sd = fitted.level_sd, 0.0  # the synthetic race has no level error, so test the sigma head alone
+    try:
+        mu, sigma = fitted.predict(score)
+    finally:
+        fitted.level_sd = old
     assert (sigma > 0).all()
     m = metrics(score.lap_time_s.to_numpy(), mu, sigma)
     assert 0.8 <= m["cov90"] <= 0.97
@@ -118,3 +122,18 @@ def test_compound_pace_is_not_biased_by_which_drivers_choose_which_compound():
     m.fit(synth(n_races=14, weekend_sd=0.6), steps=1500)
     true_gap = COMPOUND_OFFSET["SOFT"] - COMPOUND_OFFSET["HARD"]  # soft is 1.1 s faster than hard
     assert m.compound_offset("SOFT") - m.compound_offset("HARD") == pytest.approx(true_gap, abs=0.3)
+
+
+def test_level_sd_widens_intervals_in_quadrature(fitted):
+    test = synth(n_races=1, seed=7, race0=60)
+    cal, score = test[(test.lap <= 11) & test.usable], test[(test.lap > 11) & test.usable]
+    fitted.calibrate(cal)
+    old = fitted.level_sd
+    try:
+        fitted.level_sd = 0.0
+        _, narrow = fitted.predict(score)
+        fitted.level_sd = 0.4
+        _, wide = fitted.predict(score)
+    finally:
+        fitted.level_sd = old
+    assert np.allclose(wide, np.sqrt(narrow**2 + 0.4**2))

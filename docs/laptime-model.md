@@ -32,24 +32,28 @@ with a heteroscedastic Gaussian `sigma`. The degradation term is a learned, incr
 compound (monotone by construction), times a positive per-track, per-era and track-temperature multiplier.
 `race_driver` is a training-only nuisance offset (a driver's form in one race). At inference `calibrate()` replaces
 it with a level and shrunk per-driver offsets estimated from the calibration window.
+The predictive sd is `sqrt(sigma^2 + LEVEL_SD^2)`: `LEVEL_SD = 0.38 s` is the error in that calibrated race level,
+which `sigma` (lap-to-lap noise) cannot see. It was set on the dev fold only (finding 6).
 
 Read-outs: `degradation(compound, ages, track_c, track, era)`, `fuel_coef()`, `compound_offset(compound)`.
 
-## Results (2026-12-13)
+## Results (2026-12-16, with the level uncertainty; MAE unchanged from 2026-12-13)
 
 MAE in seconds per lap, lap-weighted over test races. Walk-forward is the spec's protocol (one model per test race,
 20 trainings) and the gate is defined on it; the fixed cutoff (one model per test set) is the cheap development proxy.
 
 **Walk-forward** (`laptime-walk.csv`):
 
-| Test set | Laps | B0 | B1 | Model | Model 90 % coverage |
-|---|---|---|---|---|---|
-| 2025, last 8 races | 6 616 | 1.317 | 0.799 | **0.725** | 0.840 |
-| 2026 R14-R25, all 12 races | 9 243 | 2.927 | 2.313 | **2.033** | 0.719 |
-| 2026 without the two grip-transition races | 7 871 | 1.334 | 0.807 | **0.796** | 0.833 |
+| Test set | Laps | B0 | B1 | Model | Model 90 % coverage | Model NLL |
+|---|---|---|---|---|---|---|
+| 2025, last 8 races | 6 616 | 1.317 | 0.799 | **0.725** | 0.884 (was 0.840) | 2.157 (was 2.437) |
+| 2026 R14-R25, all 12 races | 9 243 | 2.927 | 2.313 | **2.033** | 0.739 (was 0.719) | 8.971 (was 10.502) |
+| 2026 without the two grip-transition races | 7 871 | 1.334 | 0.807 | **0.796** | 0.856 (was 0.833) | 1.816 (was 1.981) |
 
-**Fixed cutoff** (`laptime-fixed.csv`): 2025 0.728 vs B1 0.798 (coverage 0.842); 2026 all 2.051 vs 2.312 (0.718);
-2026 without transitions 0.792 vs 0.806 (0.832). The two protocols agree within 0.02 s everywhere.
+50 % coverage: 0.516 (2025) and 0.554 (2026 without transitions), was 0.474 and 0.512.
+
+**Fixed cutoff** (`laptime-fixed.csv`): 2025 0.728 vs B1 0.798 (coverage 0.885, was 0.842); 2026 all 2.051 vs 2.312
+(0.738, was 0.718); 2026 without transitions 0.792 vs 0.806 (0.855, was 0.832). The two protocols agree within 0.02 s everywhere.
 
 Per race (walk-forward) the model beats B1 in 6 of 8 (2025) and 9 of 12 (2026). It loses at Baku in both years,
 Las Vegas 2026, Sao Paulo 2025 and Spain 2026 (a circuit the model has never seen, see finding 5).
@@ -59,13 +63,14 @@ Las Vegas 2026, Sao Paulo 2025 and Spain 2026 (a circuit the model has never see
 | Gate | Status |
 |---|---|
 | Model MAE < B1 on both test sets | Met, walk-forward: 2025 0.725 vs 0.799 (9 % better), 2026 all races 2.033 vs 2.313 (12 % better). On normal 2026 races the win is **narrow**: 0.796 vs 0.807 (1.4 %). |
-| 90 % coverage within 5 points of nominal | **Not met.** 0.840 (2025) and 0.833 (2026 without transitions) are 6.0 and 6.7 points short; 0.719 on all of 2026. |
+| 90 % coverage within 5 points of nominal | **Met since 2026-12-16** (finding 6): 0.884 (2025) and 0.856 (2026 without transitions) are 1.6 and 4.4 points short. 0.739 on all of 2026, where the two drying-track races sit outside any dry-weather interval. Was 0.840 / 0.833. |
 | Fuel coefficient 1.5-4 s per race distance | Met: 2.89 s (0.051 s per lap at 57 laps). |
 | Degradation curves monotone | Met (tested, and by construction). |
 | SOFT wears faster than HARD | **Not met, and the data does not support it** (finding 2). |
 
-So Phase 2 step 1 is **partly done**: it beats the strongest simple baseline clearly on 2025 and narrowly on normal
-2026 races, its intervals are too narrow, and it does not separate compounds.
+So Phase 2 step 1 meets every gate but one. It beats the strongest simple baseline clearly on 2025 and narrowly on
+normal 2026 races, and its intervals are now within 5 points of nominal. It still does not separate compounds, and
+per-(track, compound) terms did not fix that (finding 7).
 
 ## Findings
 
@@ -95,8 +100,7 @@ is a different physical tyre at each race, the compound signal is weak. Pace off
 small: in that regression soft is 0.18 s and hard 0.07 s faster than medium on fresh tyres.
 
 **Consequence:** the simulator cannot yet use this model to decide soft versus hard from first principles.
-Next experiment: per (track, compound) offset and wear terms with a hierarchical prior, so a known track gets its
-own compound behaviour and an unseen one falls back to the pooled curve.
+The per-(track, compound) terms tried next made the dev fold worse (finding 7).
 
 ### 3. The calibration level is biased where the model loses
 
@@ -130,11 +134,36 @@ across a rounding boundary; the clustering splits only Spain, of 26 resulting tr
 2026 without transition races 0.806 to 0.792 (a tie with B1 became a narrow win), Spain 2.28 to 2.14. Spain still
 loses: a circuit with no history gets only its calibration window, as the design intends.
 
+### 6. Interval width: the race level is the missing variance
+
+`sigma` is lap-to-lap noise around a race level, but the level itself comes from laps 2-11 and is wrong by a flat
+offset in some races (finding 3). On the dev fold (trained on races before 2025 R9), the mean residual after lap 11
+per dry race was +0.17, +0.15, +0.64, -0.30, +0.31, -0.45 s (R9-11, R14-16; R12 and R13 are wet and excluded). The rms,
+0.38 s, is `LEVEL_SD_S` and is added to `sigma` in quadrature. Effect, fixed cutoff, before the setting was frozen
+in code: dry dev 90 % coverage 0.907 to 0.935, 2025 test 0.842 to 0.884 (NLL 1.52 to 1.25). A scale factor on
+`sigma` chosen on the dev fold would not have worked: there coverage was already 0.907, while the test sets were at
+0.83-0.84. Test-set walk-forward results with the setting frozen are in the Results table. MAE does not change; only
+the interval does.
+
+### 7. Per-(track, compound) terms: tried, not adopted
+
+A pace offset and a log wear multiplier per (track, compound) pair, L2-shrunk to the pooled curve (an unseen pair is
+the pooled curve). Dev fold, fixed cutoff, MAE on the six dry races (all eight in brackets):
+
+| Per-pair L2 | none | 5 | 25 | 100 |
+|---|---|---|---|---|
+| Dry MAE | **0.587** (2.160) | 0.601 (2.187) | 0.594 (2.186) | 0.593 (2.200) |
+
+Worse at every strength, and coverage fell too (0.907 to 0.888-0.895). The dev training set has about 2.5 visits
+per track (62 races, 25 tracks), so each pair rests on very few stints and the pair terms most likely fit noise. Removed
+from the code. Compound separation stays an open data limit: it may need tyre-allocation data (C1-C5 per race) or
+stint-level filtering rather than more parameters.
+
 ## Known limits (carried forward)
 
 1. v1 is dry-weather only; drying and wetting tracks are out of scope until the weather model.
-2. Prediction intervals are too narrow (about 83-84 % at the nominal 90 %): sigma does not include calibration or
-   track-evolution uncertainty. Candidate: inflate by calibration variance, or fit a Student-t.
-3. Compound separation is absent on pooled data (finding 2).
+2. Intervals use one global race-level uncertainty (0.38 s). Street circuits and new tracks likely need more; a
+   per-track or per-calibration-window estimate is the next refinement.
+3. Compound separation is absent on pooled data (finding 2) and per-pair terms did not help (finding 7).
 4. `report.py` is a thin driver over tested functions and has no test of its own; it was verified by running it.
 5. Walk-forward (`--mode walk`) is the spec's protocol; `fixed` is the conservative development proxy.
