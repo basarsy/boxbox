@@ -94,3 +94,15 @@ def test_unknown_lap_length_falls_back_to_the_name():
 def test_build_race_rows_uses_the_track_it_is_given():
     rows = build_race_rows(KEY, _laps(), META, WEATHER, track="Test GP #2")
     assert set(rows["track"]) == {"Test GP #2"}
+
+
+def test_a_renamed_grand_prix_on_the_same_circuit_is_the_same_track():
+    # 2026: Catalunya is the "Barcelona Grand Prix"; "Spanish Grand Prix" moved to Madrid
+    ids = assign_tracks([("Spanish Grand Prix", 4634.0), ("Barcelona Grand Prix", 4645.0), ("Spanish Grand Prix", 5320.0)])
+    assert ids[0] == ids[1] == "Spanish Grand Prix"
+    assert ids[2] == "Spanish Grand Prix #2"
+
+
+def test_an_aliased_name_on_a_different_circuit_is_still_split():
+    ids = assign_tracks([("Spanish Grand Prix", 4634.0), ("Barcelona Grand Prix", 5320.0)])
+    assert ids[1] != ids[0]

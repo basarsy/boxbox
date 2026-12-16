@@ -134,6 +134,20 @@ across a rounding boundary; the clustering splits only Spain, of 26 resulting tr
 2026 without transition races 0.806 to 0.792 (a tie with B1 became a narrow win), Spain 2.28 to 2.14. Spain still
 loses: a circuit with no history gets only its calibration window, as the design intends.
 
+The second case of the same kind: "Barcelona Grand Prix" (2026 R9) is the Catalunya circuit, the "Spanish Grand
+Prix" until 2025 (4 645 m, 66 laps). `assign_tracks` now maps it through `NAME_ALIASES` first, so 2026 R9 joins
+the earlier Catalunya visits (26 → 25 tracks). 2026 R9 is a training race, so the effect on the test sets is
+indirect and within noise. Re-run 2026-12-16, with the Results tables above left at their 2026-12-16 values:
+
+| | Walk-forward before → after | Fixed cutoff before → after |
+|---|---|---|
+| 2025 MAE / cov90 | 0.725 / 0.884 → 0.725 / 0.884 | 0.728 / 0.885 → 0.728 / 0.885 |
+| 2026 all, MAE | 2.033 → 2.044 | 2.051 → 2.065 |
+| 2026 without transitions, MAE / cov90 | 0.796 / 0.856 → 0.802 / 0.856 | 0.792 / 0.855 → 0.802 / 0.854 |
+
+The per-race CSVs in `docs/results/` are from this re-run. The fix is kept for correctness: the pit-loss model
+and the simulator need one track id per circuit.
+
 ### 6. Interval width: the race level is the missing variance
 
 `sigma` is lap-to-lap noise around a race level, but the level itself comes from laps 2-11 and is wrong by a flat
