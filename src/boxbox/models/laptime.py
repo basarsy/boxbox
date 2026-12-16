@@ -18,6 +18,9 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+# Race-level error not in sigma (calibration window, track evolution): rms of the per-race mean residual on the dry dev-fold
+# races (2025 R9-11, R14-16, trained on earlier races only). Added in quadrature to sigma in ``predict``.
+LEVEL_SD_S = 0.38
 OUTLIER_S = 6.0  # training drops laps this far from the driver's median in that race (SC restarts, damage, drying track)
 TRAFFIC_SCALE_S = 1.5
 REF_TRACK_C = 30.0
@@ -74,9 +77,10 @@ class _Net(nn.Module):
 
 
 class LapTimeModel:
-    def __init__(self, seed: int = 0, knot_every: int = 3, max_age: int = 60, driver_shrink_laps: float = 8.0, l2: float = 25.0):
+    def __init__(self, seed: int = 0, knot_every: int = 3, max_age: int = 60, driver_shrink_laps: float = 8.0, l2: float = 25.0,
+                 level_sd: float = LEVEL_SD_S):
         self.seed, self.knot_every, self.max_age = seed, knot_every, max_age
-        self.driver_shrink_laps, self.l2 = driver_shrink_laps, l2
+        self.driver_shrink_laps, self.l2, self.level_sd = driver_shrink_laps, l2, level_sd
         self.net: _Net | None = None
         self._level = 0.0
         self._level_prior = 0.0
@@ -150,7 +154,7 @@ class LapTimeModel:
     def predict(self, rows: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
         mu, sigma = self._rel(rows)
         delta = rows["driver"].map(self._delta).fillna(0.0).to_numpy(dtype=float)
-        return mu + self._level + delta, sigma
+        return mu + self._level + delta, np.sqrt(sigma**2 + self.level_sd**2)
 
     # ---- read-outs --------------------------------------------------------------------------------------------
     def fuel_coef(self) -> float:
