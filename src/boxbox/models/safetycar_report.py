@@ -8,7 +8,11 @@ import pandas as pd
 
 from boxbox.data.store import list_races
 from boxbox.models.safetycar import SafetyCarModel, event_tables
-from boxbox.models.safetycar_eval import bootstrap_diff, evaluate_safetycar, summarize_safetycar
+from boxbox.models.safetycar_eval import (
+    bootstrap_diff,
+    evaluate_safetycar,
+    summarize_safetycar,
+)
 from boxbox.models.split import held_out_sets
 
 
