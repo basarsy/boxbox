@@ -93,3 +93,21 @@ def test_summary_has_one_row_per_method_and_status():
     s = summarize_pitloss(res)
     assert {"mae", "crps", "cov50", "cov90", "n"} <= set(s.columns)
     assert len(s) == 9
+
+
+def test_transition_stops_are_scored_separately_and_never_trained_on(monkeypatch):
+    d = _stops()
+    rid = d.loc[d["round"] == 15, "race"].iloc[0]
+    d.loc[(d["race"] == rid) & (d["status"] == "green") & (d["driver"] == "D00"), "reason"] = "transition"
+    early = d.loc[d["round"] == 3, "race"].iloc[0]
+    d.loc[d["race"] == early, "reason"] = "transition"
+    trained = []
+    real_fit = pitloss_eval.PitLossModel.fit
+    monkeypatch.setattr(pitloss_eval.PitLossModel, "fit", lambda self, s: trained.append(s) or real_fit(self, s))
+    res = evaluate_pitloss(d, [RaceKey(2024, 15)], mode="fixed")
+    assert (trained[0]["reason"] == "ok").all()
+    assert set(res["kind"]) == {"ok", "transition"}
+    assert int((res[res["method"] == "model"]["kind"] == "transition").sum()) == 1
+    s = summarize_pitloss(res)
+    assert len(s) == 9  # the summary covers normal stops only
+    assert summarize_pitloss(res, kind="transition")["n"].sum() == 3

@@ -73,13 +73,19 @@ def _baseline_tables(train: pd.DataFrame) -> dict[str, dict[str, np.ndarray]]:
     return out
 
 
+SCORED = ("ok", "transition")
+
+
 def _scored(race: pd.DataFrame) -> pd.DataFrame:
-    """The race's measurable stops minus garage work (residual over the race's own median green stop)."""
-    ok = race[race["reason"] == "ok"]
-    g = ok.loc[ok["status"] == "green", "loss_s"]
+    """The race's measurable stops (normal and transition) minus garage work: a residual over the race's own
+    median normal green stop (or transition one, if it has none) above ``GARAGE_S``."""
+    sc = race[race["reason"].isin(SCORED)]
+    g = sc.loc[(sc["status"] == "green") & (sc["reason"] == "ok"), "loss_s"]
+    if not len(g):
+        g = sc.loc[sc["status"] == "green", "loss_s"]
     if len(g):
-        ok = ok[ok["loss_s"] - g.median() <= GARAGE_S]
-    return ok
+        sc = sc[sc["loss_s"] - g.median() <= GARAGE_S]
+    return sc
 
 
 def _keys(stops: pd.DataFrame) -> list[RaceKey]:
@@ -88,7 +94,7 @@ def _keys(stops: pd.DataFrame) -> list[RaceKey]:
 
 def _row(stop, method: str, qs: np.ndarray) -> dict:
     y, q = float(stop.loss_s), qs
-    return {"race": stop.race, "track": stop.track, "status": stop.status, "lap": int(stop.lap), "y": y,
+    return {"race": stop.race, "track": stop.track, "status": stop.status, "kind": stop.reason, "lap": int(stop.lap), "y": y,
             "method": method, "pred": float(q[2]), "crps": crps_from_quantiles(y, q[5:], CRPS_LEVELS),
             "in50": bool(q[1] <= y <= q[3]), "in90": bool(q[0] <= y <= q[4])}
 
@@ -125,8 +131,9 @@ def evaluate_pitloss(stops: pd.DataFrame, test: list[RaceKey], mode: str = "fixe
     return pd.DataFrame(out)
 
 
-def summarize_pitloss(res: pd.DataFrame) -> pd.DataFrame:
-    """MAE of the median, CRPS and interval coverage by method and status."""
+def summarize_pitloss(res: pd.DataFrame, kind: str = "ok") -> pd.DataFrame:
+    """MAE of the median, CRPS and interval coverage by method and status, for one kind of stop."""
+    res = res[res["kind"] == kind]
     g = res.assign(err=(res["y"] - res["pred"]).abs()).groupby(["method", "status"])
     return pd.DataFrame({"mae": g["err"].mean(), "crps": g["crps"].mean(), "cov50": g["in50"].mean(),
                          "cov90": g["in90"].mean(), "n": g.size()})

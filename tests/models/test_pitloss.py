@@ -116,3 +116,27 @@ def test_sample_matches_quantiles(model):
     s = model.sample("T2", "2026", "green", np.random.default_rng(0), 20000)
     q = model.quantiles("T2", "2026", "green", np.array([0.1, 0.5, 0.9]))
     assert np.quantile(s, [0.1, 0.5, 0.9]) == pytest.approx(q, abs=0.25)
+
+
+def test_prior_sd_is_the_out_of_sample_race_level_error():
+    # 20 tracks x 3 visits, race-level sd 1.5: a race median misses its track's level from the other two visits
+    # by about 1.5 * sqrt(1 + 1/2) = 1.8 s; the in-sample residual sd would be only about 1.5 * sqrt(2/3) = 1.2 s
+    tracks = {f"K{i:02d}": 18.0 + 0.5 * i for i in range(20)}
+    rng = np.random.default_rng(5)
+    rows = []
+    for j, (track, level) in enumerate(tracks.items()):
+        for v in range(3):
+            race_level = level + 1.5 * rng.standard_normal()
+            for i, x in enumerate(race_level + rng.laplace(0, 1.0, 15)):
+                rows.append({"race": f"R{j:02d}{v}", "season": 2023 + v, "round": j, "track": track,
+                             "era": "2022_2025", "driver": f"D{i}", "lap": 10 + i, "status": "green",
+                             "loss_s": float(x), "reason": "ok"})
+    m = PitLossModel(ridge=0.01, ridge_te=0.01).fit(pd.DataFrame(rows))
+    assert 1.5 <= m.tau <= 2.2
+
+
+def test_fit_without_any_sc_or_vsc_stops_falls_back_to_green():
+    d = stops()
+    m = PitLossModel().fit(d[d["status"] == "green"])
+    assert m.ratio("sc") == 1.0
+    assert np.isfinite(m.quantiles("T1", "2026", "sc", np.array([0.5]))).all()

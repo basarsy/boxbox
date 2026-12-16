@@ -119,3 +119,23 @@ def test_missing_lap_end_falls_back_to_lap_status_codes():
     df = race([{"driver": "BBB", "lap": 6, "in_status": "14"}])
     df.loc[(df["driver"] == "BBB") & (df["lap"] == 6), "lap_end_t"] = np.nan
     assert one(df)["status"] == "sc"
+
+
+def test_wet_tyres_mark_a_transition_but_keep_the_loss():
+    df = race([{"driver": "BBB", "lap": 6}])
+    df.loc[(df["driver"] == "BBB") & (df["lap"] <= 6), "compound"] = "INTERMEDIATE"
+    r = one(df)
+    assert r["reason"] == "transition"
+    assert r["loss_s"] == pytest.approx(23.0, abs=0.01)
+
+
+def test_a_jump_in_field_pace_marks_a_transition():
+    df = race([{"driver": "BBB", "lap": 6}])
+    df.loc[df["lap"] >= 8, "lap_time_s"] -= 10.0  # the track dries: everyone 10 s faster from lap 8
+    assert one(df)["reason"] == "transition"
+
+
+def test_a_small_field_pace_drift_is_not_a_transition():
+    df = race([{"driver": "BBB", "lap": 6}])
+    df["lap_time_s"] -= 0.3 * df["lap"]  # fuel burn and rubbering in
+    assert one(df)["reason"] == "ok"

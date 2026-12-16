@@ -5,7 +5,8 @@
 
 ``loc`` comes from race levels ``m_r`` (median green stop of a training race), fitted as
 ``m_r = era + track + track_era`` by weighted ridge least squares. ``s`` is the between-race sd ``tau`` for a
-seen track, widened by the between-track sd for an unseen one. ``calibrate`` updates ``loc`` and ``s`` from
+seen track (leave-one-race-out, so it is the error a new race actually sees), widened by the between-track sd
+for an unseen one. ``calibrate`` updates ``loc`` and ``s`` from
 the race's own green stops (a normal-normal update with heavy-tail discount ``kappa``). Everything the
 simulator needs is in ``to_dict``.
 """
@@ -23,7 +24,8 @@ MIN_RACE_STOPS = 3
 
 
 class PitLossModel:
-    def __init__(self, ridge: float = 2.0, ridge_te: float = 4.0, kappa: float = 2.0, garage_s: float = 120.0,
+    # ridge and kappa were chosen on the dev fold (2025 R9-16, docs/pitloss-model.md); recency 1.0 = no decay won there
+    def __init__(self, ridge: float = 1.0, ridge_te: float = 4.0, kappa: float = 4.0, garage_s: float = 120.0,
                  recency: float = 1.0):
         self.ridge, self.ridge_te, self.kappa, self.garage_s, self.recency = ridge, ridge_te, kappa, garage_s, recency
         self._cal: tuple[int, float] | None = None
@@ -45,8 +47,9 @@ class PitLossModel:
         self.ratios = {"green": 1.0}
         for st in ("vsc", "sc"):
             s = d[d["status"] == st]
-            ref = s["race"].map(lv["m"])
-            prior = pd.Series([self._prior(t, e)[0] for t, e in zip(s["track"], s["era"], strict=True)], index=s.index)
+            ref = s["race"].map(lv["m"]).astype(float)  # an empty map of a string column stays string-typed
+            prior = pd.Series([self._prior(t, e)[0] for t, e in zip(s["track"], s["era"], strict=True)],
+                              index=s.index, dtype=float)
             ref = ref.fillna(prior)
             ok = (s["loss_s"] - ref) <= self.garage_s
             s, ref = s[ok], ref[ok]
@@ -78,8 +81,15 @@ class PitLossModel:
         self.era_eff = {e: float(beta[idx[("era", e)]]) for e in self.eras}
         self.track_eff = {t: float(beta[idx[("track", t)]]) for t in self.tracks}
         self.te_eff = {k: float(beta[idx[("te", k)]]) for k in te_keys}
+        # tau is the *out-of-sample* error of a race level: in-sample residuals are shrunk because each race helped
+        # fit its own track term. Ridge leave-one-out residuals are r / (1 - h_ii), with H = X A^-1 X' W. Only
+        # races whose track has another visit count, so unseen-track error (sigma_track's job) stays out.
         resid = lv["m"].to_numpy(dtype=float) - X @ beta
-        self.tau = float(np.sqrt(np.average(resid**2, weights=w)))
+        h = np.einsum("ij,ji->i", X, np.linalg.solve(A, X.T)) * w
+        loo = resid / np.clip(1.0 - h, 1e-6, None)
+        repeat = lv["track"].map(lv["track"].value_counts()).to_numpy() > 1
+        self.tau = float(np.sqrt(np.average(loo[repeat] ** 2, weights=w[repeat]))) if repeat.any() else \
+            float(np.sqrt(np.average(resid**2, weights=w)))
         self.sigma_track = float(np.std(list(self.track_eff.values()))) if len(self.tracks) > 1 else self.tau
 
     # ---- prediction ---------------------------------------------------------------------------------------

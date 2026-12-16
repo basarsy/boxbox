@@ -7,6 +7,10 @@
 A pit flag alone is not a stop: the safety car sometimes leads the whole field through the pit lane, and
 OpenF1 then also bumps ``stint``. A stop must change tyres, judged between L-1 and L+1 because some races
 already label the in-lap with the new set.
+
+A field-relative loss means nothing while the field's own pace jumps (a drying or wetting track): such stops
+get ``reason == "transition"``. They keep their ``loss_s`` so they can be reported, but the model never trains
+on them. Compound labels alone miss these (Spa 2025: inters to slicks, labelled MEDIUM on both sides).
 """
 
 import numpy as np
@@ -18,6 +22,9 @@ from boxbox.models.dataset import assign_tracks, race_id
 REF_BEFORE = 5
 REF_AFTER = 6
 MIN_REF_LAPS = 2
+WET = ("INTERMEDIATE", "WET")
+JUMP_S = 3.0  # field-median change between consecutive green laps that marks a grip transition
+JUMP_BEFORE, JUMP_AFTER = 2, 3
 
 COLUMNS = ["driver", "lap", "status", "loss_s", "lane_s", "reason"]
 
@@ -50,8 +57,17 @@ def _tyre_change(by_lap: pd.DataFrame, lap: int) -> bool:
     return bool(after["compound"] != before["compound"] or after["tyre_age"] < before["tyre_age"] + step)
 
 
+def _transition(by_lap: pd.DataFrame, lap: int, green_field: pd.Series) -> bool:
+    """Wet tyres on either side of the stop, or the field's green pace jumping near it."""
+    sides = [by_lap.loc[x, "compound"] for x in (lap - 1, lap + 1) if x in by_lap.index]
+    if any(str(c) in WET for c in sides):
+        return True
+    w = green_field.reindex(range(lap - JUMP_BEFORE, lap + JUMP_AFTER + 1)).dropna()
+    return bool(len(w) > 1 and w.diff().abs().max() > JUMP_S)
+
+
 def measure_stops(laps: pd.DataFrame, status: pd.DataFrame) -> pd.DataFrame:
-    """Every flagged in-lap of one race, with ``reason == "ok"`` and a ``loss_s`` for the real, measurable stops."""
+    """Every flagged in-lap of one race. Real, measurable stops have ``reason`` "ok" (or "transition") and a ``loss_s``."""
     laps = laps.copy()
     laps["track_status"] = laps["track_status"].fillna("").astype(str)
     timed = laps["lap_time_s"].notna()
@@ -59,6 +75,7 @@ def measure_stops(laps: pd.DataFrame, status: pd.DataFrame) -> pd.DataFrame:
     field = laps[racing].groupby("lap")["lap_time_s"].median()
     laps["rel"] = laps["lap_time_s"] - laps["lap"].map(field)
     ref_ok = racing & ~laps["is_lap1"] & ~laps["is_sc_vsc"] & ~laps["track_status"].str.contains("5")
+    green_field = laps[ref_ok].groupby("lap")["lap_time_s"].median()
 
     out = []
     for drv, mine in laps.groupby("driver"):
@@ -89,7 +106,7 @@ def measure_stops(laps: pd.DataFrame, status: pd.DataFrame) -> pd.DataFrame:
                 else:
                     off = float(ref["rel"].median())
                     rec["loss_s"] = float(row["lap_time_s"] - field[lap] - off + nxt["lap_time_s"] - field[lap + 1] - off)
-                    reason = "ok"
+                    reason = "transition" if _transition(by_lap, lap, green_field) else "ok"
             rec["reason"] = reason
             out.append(rec)
     return pd.DataFrame(out, columns=COLUMNS)
