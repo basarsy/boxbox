@@ -74,6 +74,9 @@ red flag) and 2026 round 1 (Australia, 2026 regulations). The `network` tests
 
 ## Models (Phase 2, in progress)
 
+**Progress of every model, iteration by iteration (what changed, why, effect):
+[docs/model-progress.md](docs/model-progress.md).**
+
 The lap-time / tyre-degradation model, its walk-forward evaluation and the baselines it must beat live in
 `src/boxbox/models/`. What it scores, what it cannot do yet and what was tried:
 [docs/laptime-model.md](docs/laptime-model.md). Design: [docs/specs/2026-12-13-laptime-model-design.md](docs/specs/2026-12-13-laptime-model-design.md).
