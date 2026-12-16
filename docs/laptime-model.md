@@ -173,6 +173,22 @@ per track (62 races, 25 tracks), so each pair rests on very few stints and the p
 from the code. Compound separation stays an open data limit: it may need tyre-allocation data (C1-C5 per race) or
 stint-level filtering rather than more parameters.
 
+### 8. 2026 VSC laps had been scored as racing laps (v1.3)
+
+Every 2026 VSC had been stored as green track status ("VSC DEPLOYED" wording; see
+[safetycar-model.md](safetycar-model.md)). So 2026 VSC laps were usable laps in training and scoring. After the
+fix and `boxbox refresh-status`, 12 fewer 2026 test laps are scored. Re-run 2026-12-16; the Results tables above
+keep their earlier values.
+
+| | Walk-forward before → after | Fixed cutoff before → after |
+|---|---|---|
+| 2025 MAE / cov90 | 0.725 / 0.884 → 0.725 / 0.884 | 0.728 / 0.885 → 0.728 / 0.885 |
+| 2026 all, MAE | 2.044 → 2.038 | 2.065 → 2.060 |
+| 2026 without transitions, MAE / cov90 | 0.802 / 0.856 → **0.793** / 0.855 | 0.802 / 0.854 → **0.793** / 0.854 |
+
+2026 B1 moves from 0.807 to 0.804, so the narrow win over B1 widens slightly (0.793 vs 0.804). The per-race
+CSVs in `docs/results/` are from this re-run.
+
 ## Known limits (carried forward)
 
 1. v1 is dry-weather only; drying and wetting tracks are out of scope until the weather model.

@@ -22,7 +22,7 @@ current state.
 
 | # | Model (spec §6.1) | Status | Current version | Gate | Write-up |
 |---|---|---|---|---|---|
-| 1 | Lap time / tyre degradation | Merged (#7-#9) | v1.2 | 4 of 5 met. Not met: SOFT wears faster than HARD. The 2026 win over B1 is narrow. | [laptime-model.md](laptime-model.md) |
+| 1 | Lap time / tyre degradation | Merged (#7-#10); v1.3 in review | v1.3 | 4 of 5 met. Not met: SOFT wears faster than HARD. The 2026 win over B1 is narrow. | [laptime-model.md](laptime-model.md) |
 | 2 | Pit loss | Merged (#10); v1.2 in review | v1.2 | 2 of 4 met. Gate 1 (green accuracy ≤ B1) is a statistical tie; gate 2 coverage now just outside (0.843 / 0.837). SC not usable yet. | [pitloss-model.md](pitloss-model.md) |
 | 3 | Overtaking | Not started | | | |
 | 4 | Safety car / VSC | In review | v1 | 4 of 4 met on point estimates; vs B1 inside the noise | [safetycar-model.md](safetycar-model.md) |
@@ -59,7 +59,9 @@ costs against a fresh one of the same compound. Code: `src/boxbox/models/laptime
 | tried, not kept | 2026-12-13 | L2 strength, driver shrinkage, calibration start lap 3-8, more optimiser steps. | Dev-fold search. | All within 0.01-0.02 s; defaults kept. |
 | v1.1 | 2026-12-16, #8 (reached `main` via #9) | Added `LEVEL_SD_S = 0.38 s` in quadrature to sigma. | Sigma held only lap-to-lap noise, not the error of the calibrated race level. 0.38 s = rms per-race bias on dry dev races. | 90 % coverage 0.840 → **0.884** (2025) and 0.833 → **0.856** (2026 normal). NLL 2.437 → 2.157 and 1.981 → 1.816. MAE unchanged. Coverage gate now met. |
 | tried, not kept | 2026-12-16 | Per-(track, compound) pace and wear terms, shrunk to the pooled curve. | Hoped to separate compounds per track. | Dev dry MAE 0.587 → 0.593-0.601 at every shrinkage: about 2.5 visits per track is too few. Removed. |
-| v1.2 | 2026-12-16, this PR | "Barcelona Grand Prix" (2026) joins the Catalunya track (`NAME_ALIASES`); 26 → 25 tracks. | It is the same circuit as the old "Spanish Grand Prix". Pit loss and the simulator need one id per circuit. | Within noise: 2026 normal races 0.796 → 0.802 MAE, coverage 0.856 unchanged. 2025 unchanged. |
+| v1.2 | 2026-12-16, #10 | "Barcelona Grand Prix" (2026) joins the Catalunya track (`NAME_ALIASES`); 26 → 25 tracks. | It is the same circuit as the old "Spanish Grand Prix". Pit loss and the simulator need one id per circuit. | Within noise: 2026 normal races 0.796 → 0.802 MAE, coverage 0.856 unchanged. 2025 unchanged. |
+
+| v1.3 | 2026-12-16, this PR | Re-run on corrected data: 2026 VSC laps are no longer "green" (data fix, see section 4). | 2026 VSC laps had been usable laps in training and scoring. | 2026 normal races: MAE 0.802 → **0.793** (B1 0.804), cov90 0.856 → 0.855. 2025 unchanged (0.725 / 0.884). Fixed cutoff the same (0.793 vs B1 0.803). |
 
 **Open:**
 
