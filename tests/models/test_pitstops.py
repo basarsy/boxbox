@@ -139,3 +139,22 @@ def test_a_small_field_pace_drift_is_not_a_transition():
     df = race([{"driver": "BBB", "lap": 6}])
     df["lap_time_s"] -= 0.3 * df["lap"]  # fuel burn and rubbering in
     assert one(df)["reason"] == "ok"
+
+
+@pytest.mark.parametrize(("in_status", "out_status"), [("1", "16"), ("61", "1"), ("1", "14")])
+def test_green_stop_that_meets_a_safety_car_or_vsc_is_mixed_but_keeps_its_loss(in_status, out_status):
+    # entered under green, but a VSC or SC ran during the in-lap or out-lap: the field-relative loss is distorted
+    r = one(race([{"driver": "BBB", "lap": 6, "in_status": in_status, "out_status": out_status}]))
+    assert (r["status"], r["reason"]) == ("green", "mixed")
+    assert r["loss_s"] == pytest.approx(23.0, abs=0.01)
+
+
+def test_a_yellow_flag_during_a_green_stop_is_still_ok():
+    assert one(race([{"driver": "BBB", "lap": 6, "in_status": "12", "out_status": "21"}]))["reason"] == "ok"
+
+
+def test_a_stop_entered_under_vsc_is_not_mixed():
+    df = race([{"driver": "BBB", "lap": 6, "in_status": "16", "out_status": "671"}])
+    entry = df.loc[(df["driver"] == "BBB") & (df["lap"] == 6), "lap_end_t"].iloc[0]
+    st = pd.DataFrame({"t": [0.0, entry - 20.0], "code": ["1", "6"]})
+    assert (one(df, st)["status"], one(df, st)["reason"]) == ("vsc", "ok")

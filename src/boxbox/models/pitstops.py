@@ -11,6 +11,9 @@ already label the in-lap with the new set.
 A field-relative loss means nothing while the field's own pace jumps (a drying or wetting track): such stops
 get ``reason == "transition"``. They keep their ``loss_s`` so they can be reported, but the model never trains
 on them. Compound labels alone miss these (Spa 2025: inters to slicks, labelled MEDIUM on both sides).
+
+A stop entered under green whose in-lap or out-lap also ran under a safety car or VSC gets ``reason == "mixed"``
+for the same reason: the field slowed for part of the stop, so the loss is not a green loss. Kept, never trained on.
 """
 
 import numpy as np
@@ -106,7 +109,12 @@ def measure_stops(laps: pd.DataFrame, status: pd.DataFrame) -> pd.DataFrame:
                 else:
                     off = float(ref["rel"].median())
                     rec["loss_s"] = float(row["lap_time_s"] - field[lap] - off + nxt["lap_time_s"] - field[lap + 1] - off)
-                    reason = "transition" if _transition(by_lap, lap, green_field) else "ok"
+                    if _transition(by_lap, lap, green_field):
+                        reason = "transition"
+                    elif st == "green" and any(c in codes for c in "467"):
+                        reason = "mixed"
+                    else:
+                        reason = "ok"
             rec["reason"] = reason
             out.append(rec)
     return pd.DataFrame(out, columns=COLUMNS)

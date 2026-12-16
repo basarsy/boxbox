@@ -59,6 +59,17 @@ def test_track_status_vsc_and_double_yellow():
     assert track_status_frame(msgs, T0)["code"].tolist() == ["1", "2", "6", "7", "1"]
 
 
+def test_track_status_vsc_short_wording_2026():
+    # From 2026 race control writes "VSC DEPLOYED" / "VSC ENDING" instead of "VIRTUAL SAFETY CAR ..."
+    msgs = [
+        rc(40, category="SafetyCar", message="VSC DEPLOYED"),
+        rc(50, category="SafetyCar", message="VSC ENDING"),
+        rc(60, flag="CLEAR", scope="Track", message="TRACK CLEAR"),
+        rc(70, category="SafetyCar", message="SAFETY CAR DEPLOYED"),
+    ]
+    assert track_status_frame(msgs, T0)["code"].tolist() == ["1", "6", "7", "1", "4"]
+
+
 def _laps(driver, starts, durs):
     return [{"driver_number": driver, "lap_number": i + 1, "date_start": iso(s),
              "lap_duration": d, "duration_sector_1": 10.0, "duration_sector_2": 20.0,

@@ -52,9 +52,10 @@ def track_status_frame(race_control: list[dict], t0: datetime) -> pd.DataFrame:
         scope = (m.get("scope") or "").lower()
         msg = (m.get("message") or "").upper()
         if m.get("category") == "SafetyCar" or "SAFETY CAR" in msg:
-            if "VIRTUAL SAFETY CAR DEPLOYED" in msg:
+            # 2023-2025 write "VIRTUAL SAFETY CAR ...", 2026 writes "VSC ..."
+            if "VIRTUAL SAFETY CAR DEPLOYED" in msg or "VSC DEPLOYED" in msg:
                 mode = "6"
-            elif "VIRTUAL SAFETY CAR ENDING" in msg:
+            elif "VIRTUAL SAFETY CAR ENDING" in msg or "VSC ENDING" in msg:
                 mode = "7"
             elif "SAFETY CAR DEPLOYED" in msg:
                 mode = "4"

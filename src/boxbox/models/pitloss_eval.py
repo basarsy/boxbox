@@ -73,7 +73,7 @@ def _baseline_tables(train: pd.DataFrame) -> dict[str, dict[str, np.ndarray]]:
     return out
 
 
-SCORED = ("ok", "transition")
+SCORED = ("ok", "transition", "mixed")
 
 
 def _scored(race: pd.DataFrame) -> pd.DataFrame:

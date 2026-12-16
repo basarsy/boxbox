@@ -59,6 +59,8 @@ def main() -> None:
                 print("without grip-transition races\n", summarize_pitloss(dry).round(3).to_string())
             print("transition stops (reported, never trained on)\n",
                   summarize_pitloss(res, kind="transition").round(3).to_string())
+            print("mixed stops: green entry, SC/VSC during the stop (reported, never trained on)\n",
+                  summarize_pitloss(res, kind="mixed").round(3).to_string())
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"pitloss-{args.mode}.csv"
     pd.concat(frames).to_csv(path, index=False)

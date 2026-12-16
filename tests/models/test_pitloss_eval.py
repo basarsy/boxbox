@@ -111,3 +111,18 @@ def test_transition_stops_are_scored_separately_and_never_trained_on(monkeypatch
     s = summarize_pitloss(res)
     assert len(s) == 9  # the summary covers normal stops only
     assert summarize_pitloss(res, kind="transition")["n"].sum() == 3
+
+
+def test_mixed_stops_are_scored_separately_and_never_trained_on(monkeypatch):
+    d = _stops()
+    rid = d.loc[d["round"] == 15, "race"].iloc[0]
+    d.loc[(d["race"] == rid) & (d["status"] == "green") & (d["driver"] == "D00"), "reason"] = "mixed"
+    early = d.loc[d["round"] == 3, "race"].iloc[0]
+    d.loc[d["race"] == early, "reason"] = "mixed"
+    trained = []
+    real_fit = pitloss_eval.PitLossModel.fit
+    monkeypatch.setattr(pitloss_eval.PitLossModel, "fit", lambda self, s: trained.append(s) or real_fit(self, s))
+    res = evaluate_pitloss(d, [RaceKey(2024, 15)], mode="fixed")
+    assert (trained[0]["reason"] == "ok").all()
+    assert set(res["kind"]) == {"ok", "mixed"}
+    assert summarize_pitloss(res, kind="mixed")["n"].sum() == 3

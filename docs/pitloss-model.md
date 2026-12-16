@@ -53,6 +53,34 @@ fixed default, not tuned.
 Fitted on everything before 2025 R17: `ratio_vsc = 0.75`, `ratio_sc = 0.64`, `tau = 1.21 s`,
 `sigma_track = 2.04 s`.
 
+## Update 2026-12-16 (v1.2): 2026 VSC data fix and "mixed" stops
+
+The safety-car work found that every 2026 VSC had been stored as green (see
+[safetycar-model.md](safetycar-model.md)). Two things followed:
+
+- **2026 VSC stops had counted as green.**
+- **The mislabelled VSC laps had triggered the transition rule.** Green stops that met a VSC had been marked
+  "transition" by accident. With VSC labelled, 30 such stops would have become normal green stops, with
+  distorted losses: mean 47 s against 28 s.
+
+The fix is a new rule. A stop entered under green whose in-lap or out-lap also ran under an SC or VSC is
+`reason == "mixed"`. Like a transition stop, it is scored separately and never trained on. 76 stops across all
+four seasons are mixed.
+
+Re-run, walk-forward, green, in-race. The tables below this section are the earlier v1.1 results.
+
+| Set | Model MAE / CRPS / cov90 | B1 MAE / CRPS / cov90 |
+|---|---|---|
+| Test 2025 | **2.389 / 1.972** / 0.843 | 2.425 / 1.978 / 0.811 |
+| Test 2026 | 3.211 / **2.612** / 0.837 | **3.190** / 2.663 / 0.812 |
+| Dev 2025 R9-16 | **2.553 / 2.183** / 0.879 | 2.648 / 2.264 / 0.854 |
+| 2024 R13-24 | **2.629 / 2.196** / 0.894 | 2.701 / 2.262 / 0.841 |
+
+The pattern is the same as before: a tie with B1 on accuracy, and better calibration. One gate result changed:
+90 % coverage is now 0.843 and 0.837, **just outside** the 5-point band on both test sets. It is inside on the
+dev fold (0.879) and on 2024 (0.894). Nothing was re-tuned on the test sets. Gate 2 is now **not met**,
+narrowly.
+
 ## Results (2026-12-16)
 
 Walk-forward (one fit per test race), green stops, `kind == ok`. **In-race** = with calibration from the race's
