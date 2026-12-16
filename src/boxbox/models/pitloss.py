@@ -100,9 +100,12 @@ class PitLossModel:
         return era_e, float(np.hypot(self.tau, self.sigma_track))
 
     def calibrate(self, known: pd.DataFrame) -> None:
-        """Condition on this race's stops whose loss is already known (only green ones carry the level)."""
+        """Condition on this race's stops whose loss is already known (only green ones carry the level).
+
+        Needs ``MIN_RACE_STOPS`` of them: with one or two, a single slow stop would be the "median" (Las Vegas
+        2025: 31.7 and 71.7 s moved the level by 7 s), and from three on the median ignores one bad stop."""
         g = known.loc[known["status"] == "green", "loss_s"].dropna() if len(known) else pd.Series(dtype=float)
-        self._cal = (len(g), float(g.median())) if len(g) else None
+        self._cal = (len(g), float(g.median())) if len(g) >= MIN_RACE_STOPS else None
 
     def location(self, track: str, era: str, status: str) -> tuple[float, float]:
         """Mean and sd of the location (before the per-stop residual) for this track, era and status."""

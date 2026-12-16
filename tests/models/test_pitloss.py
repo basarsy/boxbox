@@ -140,3 +140,18 @@ def test_fit_without_any_sc_or_vsc_stops_falls_back_to_green():
     m = PitLossModel().fit(d[d["status"] == "green"])
     assert m.ratio("sc") == 1.0
     assert np.isfinite(m.quantiles("T1", "2026", "sc", np.array([0.5]))).all()
+
+
+def test_one_or_two_known_stops_do_not_move_the_level():
+    # Las Vegas 2025: the first two known stops were 31.7 s and a 71.7 s slow stop
+    m = PitLossModel().fit(stops())
+    prior = m.location("T2", "2022_2025", "green")
+    m.calibrate(pd.DataFrame({"status": ["green"] * 2, "loss_s": [prior[0] + 8.0, prior[0] + 49.0]}))
+    assert m.location("T2", "2022_2025", "green") == pytest.approx(prior)
+
+
+def test_three_known_stops_use_their_median_so_one_slow_stop_does_not_dominate():
+    m = PitLossModel().fit(stops())
+    p0 = m.location("T2", "2022_2025", "green")[0]
+    m.calibrate(pd.DataFrame({"status": ["green"] * 3, "loss_s": [p0, p0, p0 + 49.0]}))
+    assert m.location("T2", "2022_2025", "green")[0] == pytest.approx(p0, abs=0.01)
