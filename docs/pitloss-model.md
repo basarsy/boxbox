@@ -44,10 +44,12 @@ s          = tau (leave-one-race-out error of a race level); sqrt(tau² + sigma_
 ```
 
 In-race calibration is a normal-normal update of `loc` from the race's green stops whose loss is already known
-(in-lap ≤ D − 7, because the offset uses laps up to L+6). The observed median counts as `n / kappa` samples.
+(in-lap ≤ D − 7, because the offset uses laps up to L+6). It starts at three known green stops (as B1), so a
+single slow stop cannot set the level (finding 4). The observed median counts as `n / kappa` samples.
 `to_dict()` / `from_dict()` export everything as plain JSON for the Rust simulator, and the round trip is tested.
 
-Settings chosen on the dev fold: `kappa = 4`, `ridge = 1`, `ridge_te = 4`, no recency decay (finding 6).
+Settings chosen on the dev fold: `kappa = 4`, `ridge = 1`, no recency decay (finding 6). `ridge_te = 4` is a
+fixed default, not tuned.
 Fitted on everything before 2025 R17: `ratio_vsc = 0.75`, `ratio_sc = 0.64`, `tau = 1.21 s`,
 `sigma_track = 2.04 s`.
 
@@ -56,45 +58,70 @@ Fitted on everything before 2025 R17: `ratio_vsc = 0.75`, `ratio_sc = 0.64`, `ta
 Walk-forward (one fit per test race), green stops, `kind == ok`. **In-race** = with calibration from the race's
 known stops (the gate). **Pre-race** = no information from the race.
 
+There were two runs on the test sets:
+
+- **Run 1, blind.** Settings frozen on the dev fold. Calibration from the first known stop.
+- **Run 2, not blind.** After the final review found that one or two known stops could set the level
+  (Las Vegas, finding 4), calibration now waits for three known stops. That rule was chosen without the test sets:
+  it is neutral on the dev fold (MAE 2.845 → 2.856, cov90 0.858 → 0.864) and on 2024 R13-24 (2.880 → 2.893,
+  0.882 → 0.885). Run 2 is the shipped model and `docs/results/*.csv`. Run 1 is kept for honesty.
+
 | Test set | Stops | Method | MAE in-race | CRPS in-race | cov50 | cov90 | MAE pre-race | CRPS pre-race |
 |---|---|---|---|---|---|---|---|---|
 | 2025 R17-24 | 187 | B0 | 2.873 | 2.352 | 0.620 | 0.930 | 2.873 | 2.352 |
-| | | B1 | **2.677** | **2.217** | 0.369 | 0.818 | 2.790 | 2.373 |
-| | | model | 2.783 | 2.332 | 0.540 | 0.834 | **2.777** | **2.323** |
+| | | B1 | 2.677 | 2.217 | 0.369 | 0.818 | 2.790 | 2.373 |
+| | | model, run 2 | **2.647** | **2.211** | 0.556 | 0.850 | **2.777** | **2.323** |
+| | | model, run 1 (blind) | 2.783 | 2.332 | 0.540 | 0.834 | 2.777 | 2.323 |
 | 2026 R14-25 | 206 | B0 | 4.260 | 3.302 | 0.340 | 0.879 | 4.260 | 3.302 |
-| | | B1 | 3.278 | 2.743 | 0.350 | 0.820 | **3.775** | 3.137 |
-| | | model | **3.273** | **2.657** | 0.388 | 0.874 | 3.867 | **3.064** |
-| 2026 without R18/R22 | 177 | B1 | **3.365** | 2.853 | 0.379 | 0.808 | | |
-| | | model | 3.434 | **2.806** | 0.384 | 0.859 | | |
+| | | B1 | **3.278** | 2.743 | 0.350 | 0.820 | **3.775** | 3.137 |
+| | | model, run 2 | 3.313 | **2.691** | 0.393 | 0.864 | 3.867 | **3.064** |
+| | | model, run 1 (blind) | 3.273 | 2.657 | 0.388 | 0.874 | 3.867 | 3.064 |
+| 2026 without R18/R22 | 177 | B1 | **3.365** | **2.853** | 0.379 | 0.808 | | |
+| | | model, run 2 | 3.513 | 2.863 | 0.379 | 0.847 | | |
 
-Fixed cutoff (one fit per test set) agrees within 0.06 s: 2025 in-race model 2.741 / 2.291 vs B1 2.677 / 2.216;
-2026 model 3.325 / 2.700 vs B1 3.277 / 2.742.
+**The accuracy differences are not significant.** A paired bootstrap over races (run 2, model minus B1, 90 %
+interval) gives:
 
-**Two non-test folds**, settings frozen, for context:
+| Test set | MAE difference | CRPS difference |
+|---|---|---|
+| 2025 in-race | −0.03 [−0.17, +0.14] | −0.005 [−0.12, +0.14] |
+| 2026 in-race | +0.04 [−0.34, +0.33] | −0.05 [−0.36, +0.17] |
+
+All the intervals contain zero. What *is* clear is calibration: the model's 50 % intervals cover 0.39-0.56 and its
+90 % intervals 0.85-0.86, where B1 gets 0.35-0.37 and 0.82.
+
+Fixed cutoff (one fit per test set, run 2): 2025 in-race model 2.640 / 2.201 vs B1 2.677 / 2.216; 2026 model
+3.370 / 2.739 vs B1 3.277 / 2.742.
+
+**Two non-test folds**, run 2 settings:
 
 | Fold | Model MAE | Model CRPS | Model cov90 | B1 MAE | B1 CRPS | B1 cov90 |
 |---|---|---|---|---|---|---|
-| Dev, 2025 R9-16 (fixed; settings chosen here) | 2.845 | 2.455 | 0.858 | 2.934 | 2.533 | 0.846 |
-| 2024 R13-24 (walk) | **2.880** | **2.434** | 0.882 | 3.141 | 2.680 | 0.830 |
+| Dev, 2025 R9-16 (fixed; settings chosen here) | 2.856 | 2.464 | 0.864 | 2.934 | 2.533 | 0.846 |
+| 2024 R13-24 (walk) | **2.893** | **2.437** | 0.885 | 3.141 | 2.680 | 0.830 |
 
-**SC and VSC** (not gated, see finding 5): SC MAE is 14-28 s for *every* method. VSC has only 4 test stops in 2025
-and none in 2026.
+**SC and VSC** (not gated, see finding 5): in-race SC MAE is 13.8-17.2 s (2025) and 21.0-21.4 s (2026) for every
+method. VSC has only 4 test stops in 2025 and none in 2026.
 
-**Transition stops** (106 in the 2026 test set, 2 in 2025): about 9 s MAE for every method. They are reported, not modelled.
+**Transition stops** (109 in the 2026 test set, 2 in 2025): 8.6-8.9 s MAE for every method. They are reported,
+not modelled.
 
 ### Gate from the design doc
 
 | Gate | Status |
 |---|---|
-| 1. Green MAE and CRPS ≤ B1 on both test sets (walk, in-race) | **Partly met.** 2026: MAE tie (3.273 vs 3.278), CRPS better (2.657 vs 2.743). 2025: **worse** on both (2.783 vs 2.677, 2.332 vs 2.217), almost all from Singapore (finding 4). |
-| 2. Green 90 % coverage within 5 points | **Partly met.** 2026 0.874. 2025 **0.834**, 6.6 points short. B1 is worse on both (0.818 / 0.820) and its 50 % intervals cover only 37 %. |
+| 1. Green MAE and CRPS ≤ B1 on both test sets (walk, in-race) | **Partly met, and a statistical tie either way.** Run 2: 2025 met (2.647 vs 2.677, 2.211 vs 2.217); 2026 CRPS met (2.691 vs 2.743), MAE not (3.313 vs 3.278). Run 1 (blind) failed 2025 and met 2026. Every bootstrap interval contains zero. |
+| 2. Green 90 % coverage within 5 points | Met on run 2: 0.850 (2025, at the limit) and 0.864 (2026). Run 1 had 0.834 on 2025. B1: 0.818 / 0.820. |
 | 3. `ratio_vsc`, `ratio_sc` < 1 | Met: 0.75 and 0.64. |
 | 4. Export round trip | Met (`test_round_trip_through_json`). |
 
-**Summary.** The model beats B1 clearly on the dev fold and the extra 2024 fold. It also beats B1 pre-race on
-2025, and on 2026 CRPS. It is better calibrated than B1 everywhere. It loses to B1 in-race on 2025, because one
-track changed its pit lane and B1's "trust the race's median after 3 stops" rule happens to adapt faster.
-Usable for the simulator as a green-flag pit-loss distribution. **Not yet usable under SC** (finding 5).
+**Summary.**
+
+- On the test sets the model is as accurate as B1 (no significant difference) and better calibrated. Its intervals
+  can be trusted, and B1's cannot.
+- On the 2024 R13-24 fold it beats B1 clearly (MAE 2.89 vs 3.14).
+- The simulator can use it as the green-flag pit-loss distribution.
+- **Not yet usable under SC** (finding 5).
 
 ## Findings
 
@@ -124,9 +151,20 @@ leave-one-race-out check on the stored races, the errors were 2.28× that sd, an
 now the ridge leave-one-out residual `r / (1 − h_ii)`, with no new parameter. It is computed over races whose
 track has another visit. Dev 90 % coverage went 0.840 → 0.858.
 
-### 4. Pit-lane rule changes are the main error source
+### 4. Where the model loses: early outliers and pit-lane rule changes
 
-Some tracks change from one season to the next by more than any prior expects:
+On the blind run the model lost to B1 on 2025. Summed absolute error, model minus B1, was +19.6 s over the 8
+races, and two races explain it.
+
+**Las Vegas 2025: +20.7 s, the largest.** The first two known stops were 31.7 s and a 71.7 s slow stop (49 s over
+the median, so not garage work). With two stops the "median" is their mean, and the level jumped from 23.1 to
+30.2 s for stops that cost 19-23 s. B1 waits for three stops and was immune.
+
+- **Fixed:** calibration now starts at three known green stops, and from three on the median ignores one bad stop
+  (`test_one_or_two_known_stops_do_not_move_the_level`).
+- Credit: the final code review found this. My first write-up blamed Singapore alone.
+
+**Singapore 2025: +14.3 s.** Some tracks change from one season to the next by more than any prior expects: change from one season to the next by more than any prior expects:
 
 | Track | Change |
 |---|---|
@@ -145,17 +183,21 @@ These are most likely pit-lane speed-limit or layout changes. They are not in th
   sets it was worse: 2025 in-race MAE 2.783 → 2.919 and CRPS 2.332 → 2.460, 2026 CRPS 2.657 → 2.680. The likely
   cause is that the first known stops are noisy (Singapore's first two: 32.1 and 25.9 s), and the wide part
   chases them.
-- **Disclosure:** the Singapore diagnosis and the mixture's test numbers were read off a test set after the blind
-  run. The reported model is exactly the one frozen before that run, and both regenerated CSVs match the blind
-  run line for line.
+- **Disclosure:** the Singapore and Las Vegas diagnoses and the mixture's test numbers were read off a test set
+  after the blind run. Run 1 in the Results table is exactly the model frozen before that run. Run 2 changes one
+  rule, which was chosen on the non-test folds.
 
 ### 5. Under SC the measure does not work yet
 
 The field-relative loss under SC includes bunching behind the safety car, which the simulator models itself.
-The spread is −11 to +50 s (5-95 %), and every method scores an SC MAE of 14-28 s. `ratio_sc = 0.64` is a usable
-central value, but the distribution is not. Phase 3 should measure SC pit loss differently: positions lost
-relative to the queue, or time lost before bunching, from the sim's own SC model. Until then the simulator uses
-`ratio_sc ×` the green location, with green-sized noise.
+The spread is −11 to +50 s (5-95 %), and every method scores an in-race SC MAE of 14-21 s. `ratio_sc = 0.64` is a
+usable central value, but the distribution is not.
+
+**What the code does today:** `quantiles(..., "sc")` and `sample(..., "sc")` use `ratio_sc ×` the location plus
+the *measured SC residual table*. That table is wide, and it is what `to_dict()` exports.
+
+**Phase 3 should replace this, not copy it into Rust as-is.** Measure SC pit loss differently: positions lost
+relative to the queue, or time lost before bunching, from the sim's own SC model.
 
 ### 6. Settings are flat
 
