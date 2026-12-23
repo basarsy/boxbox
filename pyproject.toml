@@ -15,6 +15,7 @@ dependencies = [
     "httpx",
     "fastapi",
     "uvicorn",
+    "scipy",
 ]
 
 [project.scripts]
@@ -26,6 +27,16 @@ notebooks = ["ipykernel", "matplotlib", "graphviz"]
 
 [tool.uv]
 default-groups = ["dev", "notebooks"]
+
+# On Linux, PyPI's torch brings gigabytes of CUDA libraries. The models train on the CPU, so take the CPU build
+# there. Windows and macOS wheels on PyPI are CPU-only already.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.maturin]
 python-source = "src"
